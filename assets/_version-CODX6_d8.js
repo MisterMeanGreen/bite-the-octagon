@@ -1,0 +1,1 @@
+export{t as version}from"./_version-D98yPuzS.js";

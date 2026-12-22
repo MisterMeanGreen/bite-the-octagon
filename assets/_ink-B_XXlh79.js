@@ -1,0 +1,1 @@
+export{t as drawInk}from"./_ink-CKfR5qiw.js";

@@ -1,0 +1,1 @@
+export{t as Takes}from"./_takes-CObd-XjX.js";

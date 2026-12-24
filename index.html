@@ -20,6 +20,8 @@
     }, mq = function(q) {
       return !!(window.matchMedia && window.matchMedia(q).matches);
     }, theme = read("theme");
+    if (typeof theme === "string" && cfg.themeAliases && cfg.themeAliases[theme])
+      theme = cfg.themeAliases[theme];
     if (typeof theme !== "string" || !cfg.themes[theme])
       theme = cfg.defaultTheme !== "system" ? cfg.defaultTheme : mq("(prefers-color-scheme: dark)") && cfg.themes.dark ? "dark" : "light";
     var t = cfg.themes[theme] || cfg.themes[Object.keys(cfg.themes)[0]], dark = t.family === "dark" || t.family === "high-contrast";
@@ -37,6 +39,15 @@
     var density = cfg.density === "auto" ? mq("(pointer: coarse)") ? "touch" : "comfortable" : cfg.density;
     if (density && density !== "comfortable")
       root.setAttribute("data-density", density);
+    if (cfg.layout) {
+      var prefs = ["auto", "desktop", "mobile", "mobile-dense"], pref = read(cfg.layoutKey);
+      if (prefs.indexOf(pref) < 0) {
+        var old = cfg.legacyLayoutKey ? read(cfg.legacyLayoutKey) : null;
+        pref = old === "mobile" ? "mobile-dense" : old === "auto" || old === "desktop" ? old : cfg.layout;
+      }
+      var layout = pref === "auto" ? mq(cfg.mobileQuery) ? cfg.autoMobile : "desktop" : pref;
+      root.setAttribute("data-layout", layout);
+    }
     var accent = read("accent-color");
     if (typeof accent === "string" && accent && accent !== "default") {
       var pal = createKit().accentPalette(accent, t.family);
@@ -129,9 +140,32 @@
     }, q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
     return [Math.round(hue2rgb(p, q, h + 0.3333333333333333) * 255), Math.round(hue2rgb(p, q, h) * 255), Math.round(hue2rgb(p, q, h - 0.3333333333333333) * 255)];
   }
+  function luminance(hex) {
+    var rgb = parseHex(hex), lin = function(v) {
+      v /= 255;
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
+  }
+  function contrastRatio(a, b) {
+    var x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  }
+  function ensureContrast(hex, against, min) {
+    var dir = contrastRatio(against, "#000000") > contrastRatio(against, "#ffffff") ? -1 : 1, out = resolveHex(hex);
+    for (var p = 1;p <= 100 && contrastRatio(out, against) < min; p++)
+      out = adjust(hex, dir * p);
+    return out;
+  }
   function contrastText(hex) {
-    var rgb = parseHex(hex);
-    return (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 >= 125 ? "#000000" : "#ffffff";
+    var white = contrastRatio(hex, "#ffffff");
+    return white >= 4.5 || white >= contrastRatio(hex, "#000000") ? "#ffffff" : "#000000";
+  }
+  function accentFill(color) {
+    var hex = resolveHex(color);
+    if (contrastRatio(hex, "#ffffff") >= 3.2)
+      return { bg: ensureContrast(hex, "#ffffff", 4.5), text: "#ffffff" };
+    return { bg: hex, text: "#000000" };
   }
   function deepText(hex, targetL, maxS) {
     if (targetL === void 0)
@@ -157,12 +191,53 @@
     else
       l = 0.34;
     out = hslToRgb(h, Math.max(0.6, Math.min(s, 0.95)), l);
-    return toHex(out[0], out[1], out[2]);
+    return ensureContrast(toHex(out[0], out[1], out[2]), "#ececec", 4.5);
+  }
+  function aeroTints(hex) {
+    var a = function(p) {
+      return adjust(hex, p);
+    }, pressedText = deepText(hex, 0.14, 0.75), rgb = parseHex(hex), lightGlass = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000 >= 125;
+    return {
+      "--sw-aero-light": a(25),
+      "--sw-aero-mid": hex,
+      "--sw-aero-dark": linkColor(hex, !1),
+      "--sw-aero-border": a(-32),
+      "--sw-aero-pressed-1": a(90),
+      "--sw-aero-pressed-2": a(77),
+      "--sw-aero-pressed-3": a(60),
+      "--sw-aero-pressed-4": a(41),
+      "--sw-aero-pressed-border": a(-25),
+      "--sw-aero-pressed-text": pressedText,
+      "--sw-aero-hover-1": a(92),
+      "--sw-aero-hover-2": a(76),
+      "--sw-aero-hover-3": a(66),
+      "--sw-aero-hover-border": a(8),
+      "--sw-aero-badge-bg": a(68),
+      "--sw-aero-badge-border": a(38),
+      "--sw-aero-badge-text": deepText(hex, 0.16, 0.7),
+      "--sw-aero-box-1": "#ffffff",
+      "--sw-aero-box-2": a(75),
+      "--sw-aero-box-border": a(40),
+      "--sw-aero-divider": a(45),
+      "--sw-aero-wall-1": a(60),
+      "--sw-aero-wall-2": a(42),
+      "--sw-aero-wall-3": a(25),
+      "--sw-aero-glass-1": a(32),
+      "--sw-aero-glass-2": a(18),
+      "--sw-aero-glass-3": hex,
+      "--sw-aero-glass-4": a(24),
+      "--sw-aero-taskbar-1": a(35),
+      "--sw-aero-taskbar-2": a(20),
+      "--sw-aero-glass-text": lightGlass ? deepText(hex, 0.12, 0.75) : "#ffffff",
+      "--sw-aero-glass-text-shadow": lightGlass ? "0 0 8px rgba(255, 255, 255, 0.95), 0 0 3px #ffffff, 0 1px 0 #ffffff" : "0 1px 2px rgba(0, 0, 0, 0.65), 0 0 6px rgba(0, 0, 0, 0.35)"
+    };
   }
   function accentPalette(color, family) {
     var hex = resolveHex(color), a = function(p) {
       return adjust(hex, p);
-    }, dark = family === "dark", hc = family === "high-contrast", onDark = dark || hc, contrast = contrastText(hex), link = linkColor(hex, onDark), primary = hex, primaryHover = a(10), primaryActive = a(-12), primaryBorder = a(-22), borderFocus = hex, buttonHover = a(90), buttonActive = a(78), linkHover = onDark ? adjust(link, 15) : adjust(link, -15);
+    }, dark = family === "dark", hc = family === "high-contrast", aero = family === "aero", onDark = dark || hc, fill = accentFill(hex), f = function(p) {
+      return adjust(fill.bg, p);
+    }, fillHover = onDark && fill.text === "#000000" ? f(10) : f(-8), link = linkColor(hex, onDark), primary = hex, primaryHover = a(10), primaryActive = a(-12), primaryBorder = a(-22), borderFocus = hex, buttonHover = a(90), buttonActive = a(78), linkHover = onDark ? adjust(link, 15) : adjust(link, -15);
     if (dark) {
       primary = a(18);
       primaryHover = a(28);
@@ -173,6 +248,7 @@
       buttonActive = a(-55);
       link = a(18);
       linkHover = a(32);
+      primary = ensureContrast(primary, "#2d2d2d", 3);
     } else if (hc) {
       primary = a(25);
       primaryHover = a(38);
@@ -183,25 +259,47 @@
       buttonActive = a(-45);
       link = a(25);
       linkHover = a(40);
+      primary = ensureContrast(primary, "#000000", 4.5);
+    } else if (aero) {
+      primary = a(-5);
+      primaryHover = a(14);
+      primaryActive = a(-18);
+      primaryBorder = a(-25);
+      borderFocus = a(10);
     }
-    return {
+    var fillBorder = f(-15);
+    if (onDark && contrastRatio(fill.bg, "#1e1e1e") < 2)
+      primaryBorder = fillBorder = ensureContrast(fill.bg, "#2d2d2d", 3);
+    if (onDark) {
+      var surface = dark ? "#2f3a44" : "#000000", min = dark ? 4.5 : 7;
+      link = ensureContrast(link, surface, min);
+      linkHover = ensureContrast(linkHover, surface, min);
+      buttonHover = ensureContrast(buttonHover, "#e0e0e0", 4.5);
+      buttonActive = ensureContrast(buttonActive, "#e0e0e0", 4.5);
+    }
+    if (!aero)
+      borderFocus = ensureContrast(borderFocus, dark ? "#2d2d2d" : hc ? "#000000" : "#ffffff", 3);
+    var pal = {
       "--sys-accent": hex,
       "--sys-primary": primary,
       "--sys-primary-border": primaryBorder,
       "--sys-primary-hover": primaryHover,
       "--sys-primary-active": primaryActive,
-      "--sys-highlight-bg": hex,
-      "--sys-highlight-text": contrast,
+      "--sys-highlight-bg": fill.bg,
+      "--sys-highlight-text": fill.text,
       "--sys-border-focus": borderFocus,
       "--sys-button-hover": buttonHover,
       "--sys-button-active": buttonActive,
-      "--sys-button-primary-bg": hex,
-      "--sys-button-primary-border": a(-15),
-      "--sys-button-primary-hover": onDark ? a(10) : a(-8),
-      "--sys-button-primary-active": onDark ? a(-10) : a(-15),
+      "--sys-button-primary-bg": fill.bg,
+      "--sys-button-primary-border": aero ? primaryBorder : fillBorder,
+      "--sys-button-primary-hover": fillHover,
+      "--sys-button-primary-active": f(-15),
       "--sys-link": link,
       "--sys-link-hover": linkHover
-    };
+    }, tints = aeroTints(hex);
+    for (var k in tints)
+      pal[k] = tints[k];
+    return pal;
   }
   return {
     DEFAULT_HEX,
@@ -212,26 +310,27 @@
     adjust,
     rgbToHsl,
     hslToRgb,
+    luminance,
+    contrastRatio,
+    ensureContrast,
     contrastText,
+    accentFill,
     deepText,
     linkColor,
-    accentPalette
+    accentPalette,
+    aeroTints
   };
-},{"storagePrefix":"pve-","themes":{"light":{"family":"light","label":"Light","meta":"#f5f5f5","bg":"#ececec","text":"#000000"},"dark":{"family":"dark","label":"Dark","meta":"#181818","bg":"#1e1e1e","text":"#e0e0e0"},"high-contrast":{"family":"high-contrast","label":"High Contrast","meta":"#000000","bg":"#000000","text":"#ffffff"}},"defaultTheme":"dark","density":"compact","metaId":"sw-theme-color-meta"});</script>
+},{"storagePrefix":"pve-","themes":{"light":{"family":"light","label":"Light","meta":"#f5f5f5","bg":"#ececec","text":"#000000"},"dark":{"family":"dark","label":"Dark","meta":"#181818","bg":"#1e1e1e","text":"#e0e0e0"},"high-contrast":{"family":"high-contrast","label":"High Contrast","meta":"#000000","bg":"#000000","text":"#ffffff"}},"defaultTheme":"dark","density":"compact","layout":"auto","mobileQuery":"(max-width: 768px), (max-height: 550px) and (orientation: landscape), (pointer: coarse) and (max-width: 1024px)","autoMobile":"mobile","layoutKey":"layout","legacyLayoutKey":null,"metaId":"sw-theme-color-meta","themeAliases":{}});</script>
 
-<script>
-  // The regular project link always enters the live renderer.
-  document.documentElement.setAttribute('data-webm-clips','');
-</script>
 <meta charset="utf-8" />
 <title>pve</title>
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="description" content="Music videos that are code. Each one is drawn live in your browser, frame by frame, to the song." />
 <link rel="icon" href="data:," />
-  <script type="module" crossorigin src="./assets/index-BgneaDHf.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/preload-helper-BIdnHyAL.js">
-  <link rel="modulepreload" crossorigin href="./assets/clips-DQbfXh1J.js">
-  <link rel="stylesheet" crossorigin href="./assets/index-DpN-Je3C.css">
+  <script type="module" crossorigin src="./assets/index-C0K-Qsnd.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/preload-helper-CADnId8E.js">
+  <link rel="modulepreload" crossorigin href="./assets/palette---bEX4N8.js">
+  <link rel="stylesheet" crossorigin href="./assets/index-BFngExP5.css">
 </head>
 <body>
 <div class="daw-app">
@@ -240,25 +339,24 @@
       <span>PVE</span>
       <span class="daw-chip daw-chip--accent">PLAYER</span>
     </a>
-    <a class="daw-menu-btn" href="https://github.com/MisterMeanGreen/bite-the-octagon" target="_blank" rel="noopener">Source code</a>
-    <a class="daw-menu-btn" href="./watch.html">Video only</a>
+    <a class="daw-menu-btn" href="https://github.com/FuouM/probable-video-editor" target="_blank" rel="noopener">Source code</a>
     <div class="daw-menubar-right" id="menu-right">
-      <button class="daw-menu-btn" id="menu-fullscreen" title="Toggle fullscreen (F)">Fullscreen (F)</button>
+      <button class="daw-menu-btn sw-desktop-only" id="menu-fullscreen" title="Toggle fullscreen (F)">Fullscreen (F)</button>
     </div>
   </header>
 
   <div class="group-box pl-monitor">
     <div class="group-box-title">
       <span id="title">pve</span>
-      <strong class="pl-res" id="mon-res"></strong>
-      <span class="pl-muted">&middot;</span>
+      <strong class="pl-res sw-desktop-only" id="mon-res"></strong>
+      <span class="sw-muted sw-desktop-only">&middot;</span>
       <span class="pl-fps" id="mon-fps"></span>
-      <span class="pl-muted">&middot;</span>
-      <span class="pl-muted" id="mon-ms"></span>
+      <span class="sw-muted sw-desktop-only">&middot;</span>
+      <span class="sw-muted sw-desktop-only" id="mon-ms"></span>
     </div>
 
-    <div class="pl-frame" id="frame">
-      <div class="pl-view">
+    <div class="daw-player starting" id="frame">
+      <div class="daw-player-view">
         <canvas id="c"></canvas>
         <div class="pl-subs" id="subs" hidden></div>
         <div class="pl-dialog-wrap" id="splash">
@@ -267,7 +365,7 @@
             <img class="pl-cover" id="cover" alt="" hidden />
             <div class="ds-modal-body pl-dialog-body">
               <p>A music video that is code. Your browser draws every frame live, in time with the song. This is not a video file.</p>
-              <p class="pl-muted">Needs WebGL2. A desktop GPU is best. Pick a lower resolution below if it stutters.</p>
+              <p class="sw-muted">Needs WebGL2. A desktop GPU is best. The player lowers the quality by itself when your computer is too slow.</p>
               <div class="pl-videos" id="videos" hidden></div>
               <div id="loader-host"></div>
               <p class="pl-status" id="splash-status"></p>
@@ -282,50 +380,63 @@
       </div>
 
       <!-- the seek bar (#seek) is built by player.ts (SoulWindow seekBar) as the first child -->
-      <div class="pl-controls" id="controls">
-        <div class="daw-transport pl-bar">
-          <div class="daw-transport-group">
+      <div class="daw-player-controls" id="controls">
+        <div class="daw-transport">
+          <div class="daw-transport-group daw-player-main">
             <button class="daw-tbtn" id="btn-start" title="Go to start (Home)" aria-label="Go to start"></button>
             <button class="daw-tbtn" id="btn-prev" title="Previous section (PageUp)" aria-label="Previous section"></button>
             <button class="daw-tbtn daw-tbtn-play" id="btn-play" title="Play / pause (Space)" aria-label="Play"></button>
             <button class="daw-tbtn" id="btn-next" title="Next section (PageDown)" aria-label="Next section"></button>
             <button class="daw-tbtn" id="btn-loop" title="Loop (L)" aria-label="Loop" aria-pressed="false"></button>
           </div>
-          <div class="pl-time"><span id="time-now">0:00</span> <span class="pl-muted">/</span> <span id="time-total">0:00</span></div>
-          <div class="daw-chip" id="chip-section" title="Current section"><span class="pl-muted">SECTION:</span> <strong id="section">&mdash;</strong></div>
-          <div class="pl-stat" id="stat" title="Video, output size, frames per second, CPU time of one frame"></div>
+          <div class="daw-player-time"><span id="time-now">0:00</span> <span class="sw-muted">/</span> <span id="time-total">0:00</span></div>
+          <div class="daw-chip" id="chip-section" title="Current section"><span class="sw-muted">SECTION:</span> <strong id="section">&mdash;</strong></div>
+          <div class="daw-player-stat" id="stat" title="Video, output size, frames per second, CPU time of one frame"></div>
           <div class="daw-transport-spacer"></div>
           <div class="daw-transport-group">
             <button class="daw-tbtn" id="btn-mute" title="Mute (M)" aria-label="Mute"></button>
-            <input class="daw-range pl-vol" id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume" title="Volume (Up / Down)" />
+            <input class="daw-range daw-player-vol" id="vol" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume" title="Volume (Up / Down)" />
           </div>
           <div class="daw-transport-group" id="sub-group" hidden>
             <button class="daw-tbtn pl-cc" id="btn-sub" title="Subtitles (C)" aria-label="Subtitles" aria-pressed="false">CC</button>
-            <select class="input-field ds-select pl-select" id="sub-lang" aria-label="Subtitle language" title="Subtitle language"></select>
           </div>
-          <label class="pl-field" id="field-video" title="Video" hidden>
-            <span class="pl-muted">VIDEO:</span>
-            <select class="input-field ds-select pl-select" id="video" aria-label="Video"></select>
-          </label>
-          <span id="options"></span>
-          <label class="pl-field" title="Playback speed ( &lt; and &gt; )">
-            <span class="pl-muted">SPEED:</span>
-            <select class="input-field ds-select pl-select" id="speed" aria-label="Playback speed"></select>
-          </label>
-          <label class="pl-field" id="field-blur" title="Motion blur: the film's own, where it has it. Costs more GPU time">
-            <span class="pl-muted">BLUR:</span>
-            <select class="input-field ds-select pl-select" id="blur" aria-label="Motion blur"></select>
-          </label>
-          <label class="pl-field" title="Output resolution">
-            <span class="pl-muted">RES:</span>
-            <select class="input-field ds-select pl-select" id="res" aria-label="Resolution"></select>
-          </label>
+          <!-- on a phone these are a sheet that #btn-more opens (SoulWindow attachPlayer) -->
+          <div class="daw-player-more">
+            <label class="daw-player-field" id="field-lang" title="Subtitle language" hidden>
+              <span class="sw-muted sw-mobile-only">SUBTITLES:</span>
+              <select class="input-field ds-select" id="sub-lang" aria-label="Subtitle language"></select>
+            </label>
+            <label class="daw-player-field sw-desktop-only" id="field-video" title="Video" hidden>
+              <span class="sw-muted">VIDEO:</span>
+              <select class="input-field ds-select" id="video" aria-label="Video"></select>
+            </label>
+            <span id="options"></span>
+            <label class="daw-player-field" title="Playback speed ( &lt; and &gt; )">
+              <span class="sw-muted">SPEED:</span>
+              <select class="input-field ds-select" id="speed" aria-label="Playback speed"></select>
+            </label>
+            <label class="daw-player-field" id="field-blur" title="Motion blur: the film's own, where it has it. Costs more GPU time">
+              <span class="sw-muted">BLUR:</span>
+              <select class="input-field ds-select" id="blur" aria-label="Motion blur"></select>
+            </label>
+            <label class="daw-player-field" title="Output resolution. Auto lowers it while the song plays if your computer is too slow. A change reloads the player at the same time">
+              <span class="sw-muted">RES:</span>
+              <select class="input-field ds-select" id="res" aria-label="Resolution"></select>
+            </label>
+          </div>
           <div class="daw-transport-group">
+            <button class="daw-tbtn daw-player-more-btn" title="Settings"></button>
             <button class="daw-tbtn" id="btn-full" title="Fullscreen (F)" aria-label="Fullscreen"></button>
           </div>
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- the other videos under the picture on a phone; elsewhere the VIDEO list has them -->
+  <div class="group-box group-box--flush pl-more sw-mobile-only" id="more" hidden>
+    <div class="group-box-title"><span>Videos</span></div>
+    <div class="group-box-body pl-videos" id="more-videos"></div>
   </div>
 </div>
 <script>
@@ -342,11 +453,10 @@
   // player.ts and boot.ts call it for the files that they load themselves, the listener below for the scripts and style
   // sheets of the page. The first call decides.
   // the browser keeps 250 Resource Timing entries by default: a video loads more files than that
-  performance.setResourceTimingBufferSize?.(10000);
+  performance.setResourceTimingBufferSize(10000);
   const PVE_RELOAD = 'pve.player.reloaded';
   let pveFailure = null;
-  // Embedded and private browsers can deny all storage access.
-  window.pveLoadDone = () => { try { sessionStorage.removeItem(PVE_RELOAD); } catch {} };
+  window.pveLoadDone = () => sessionStorage.removeItem(PVE_RELOAD);
   window.pveLoadFailure = (urls) => (pveFailure ??= (async () => {
     const entry = (doc) => {
       const s = doc.querySelector('script[type="module"][src]');
@@ -365,13 +475,11 @@
       play.textContent = 'Unavailable';
       return;
     }
-    try {
-      if (sessionStorage.getItem(PVE_RELOAD) === null) {
-        sessionStorage.setItem(PVE_RELOAD, '1');
-        location.reload();
-        return;
-      }
-    } catch { /* Offer the manual button without creating a reload loop. */ }
+    if (sessionStorage.getItem(PVE_RELOAD) === null) {
+      sessionStorage.setItem(PVE_RELOAD, '1');
+      location.reload();
+      return;
+    }
     const help = document.getElementById('reload');
     help.textContent = updated
       ? 'This site was updated after the page opened. Reload the page to get the new version.'

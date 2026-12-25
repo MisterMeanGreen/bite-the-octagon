@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLSL_COMMON, PX_SCALE_CONST } from './glsl/common';
 import { PrintFields } from './print-fields';
 import { Bakes, splitBakes } from './bake';
+import { Slots, forgetRepeats, repeatsOf, uniformText } from './repeat';
 import { SCALE } from './scale';
 import { softwareGl } from './software';
 
@@ -182,8 +183,13 @@ export class FSPass {
   private fields: PrintFields | null = null;
   /** The noise that stays, on a software renderer (bake.ts). */
   private bakes: Bakes | null = null;
+  /** What it drew last (repeat.ts). */
+  private readonly slots = new Slots();
+  /** The pass can leave a pixel of its target as it was. */
+  private readonly holes: boolean;
   constructor(frag: string, uniforms: Record<string, THREE.IUniform> = {}, opts: { blending?: THREE.Blending; transparent?: boolean } = {}) {
     let common = GLSL_COMMON;
+    this.holes = /\bdiscard\b/.test(frag);
     if (liveResolution) {
       common = common.replace(PX_SCALE_CONST, 'uniform float uPxScale;\n#define PX_SCALE uPxScale');
       // (two passes can share one uniforms object)
@@ -224,13 +230,22 @@ export class FSPass {
     renderer.setRenderTarget(keep);
   }
   render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, clear = false, scissor?: { x: number; y: number; w: number; h: number }) {
+    // (before the text of the uniforms: a pass that repeats must have drawn for this size)
+    if (this.pxScale) this.pxScale.value = SCALE * liveFactorOf(target);
+    const repeats = scissor || clear || !target || this.mat.depthTest || this.mat.depthWrite ? null : repeatsOf(renderer);
+    if (!repeats) return this.draw(renderer, target, clear, scissor);
+    // (a material property that a scene changed, such as the blending, is not in the text of the uniforms)
+    const m = this.mat, text = uniformText(m.uniforms, '_bake');
+    const sig = text === null ? null : `${m.version},${m.blending},${m.blendSrc},${m.blendDst},${m.blendSrcAlpha},${m.blendDstAlpha},${m.blendEquation},${m.blendEquationAlpha}|${text}`;
+    repeats.draw(this.slots, target!, sig, this.holes || m.blending !== THREE.NoBlending, () => this.draw(renderer, target, clear));
+  }
+  private draw(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, clear: boolean, scissor?: { x: number; y: number; w: number; h: number }) {
     // (the first draw makes the fields too, at load: so the change to the light form compiles nothing)
     if (this.fields && (lightOn.value || !this.fields.ready)) this.fields.update(renderer, this.u.uSeed!.value as number);
     // (light effects draw their own small fields of the boil)
     // (a target at a lower live resolution has other FRAG_PX than the baked texture: the pass works its noise out itself there)
     this.bakes?.update(renderer, liveFactorOf(target) === 1 ? target?.width ?? PW : 0, target?.height ?? PH, this.fields && lightOn.value ? 'uSeed' : undefined);
     renderer.setRenderTarget(target);
-    if (this.pxScale) this.pxScale.value = SCALE * liveFactorOf(target);
     if (scissor) {
       renderer.setScissorTest(true);
       renderer.setScissor(scissor.x, scissor.y, scissor.w, scissor.h);
@@ -243,6 +258,7 @@ export class FSPass {
   }
   dispose() {
     this.mat.dispose();
+    forgetRepeats(this.slots);
   }
 }
 
@@ -396,12 +412,65 @@ export function scaleContext2D(c: CanvasRenderingContext2D, s: number) {
   return c;
 }
 
+/** The drawing state of a 2D context, without its transform, its clip and its line dash. */
+const STATE_2D = [
+  'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit', 'lineDashOffset', 'font', 'textAlign',
+  'textBaseline', 'direction', 'letterSpacing', 'wordSpacing', 'fontKerning', 'fontStretch', 'fontVariantCaps',
+  'textRendering', 'globalAlpha', 'globalCompositeOperation', 'imageSmoothingEnabled', 'imageSmoothingQuality',
+  'shadowBlur', 'shadowColor', 'shadowOffsetX', 'shadowOffsetY', 'filter',
+] as const satisfies readonly (keyof CanvasRenderingContext2D)[];
+
+/** Firefox judges a canvas from its tenth frame on. */
+const RENEW = 8;
+const drawnFrames = new WeakMap<CanvasRenderingContext2D, number>();
+
+/**
+ * Keeps the canvas of `c` on the GPU in Firefox: call it once a frame, before the canvas is cleared for a new picture (its
+ * pixels, its transform, its clip and its saves can go). Firefox counts the paths and the texts that a canvas draws for the
+ * first time. When most draws of a frame are such ones (a zoom, a figure that moves), the frame counts as slow, and after some
+ * slow frames the canvas goes to the CPU for good, with each upload of it. A new backing store starts that count again.
+ */
+export function keepOnGpu(c: CanvasRenderingContext2D) {
+  const n = (drawnFrames.get(c) ?? 0) + 1;
+  drawnFrames.set(c, n % RENEW);
+  if (n < RENEW) return;
+  const cv = c.canvas, w = cv.width, dash = c.getLineDash();
+  const state = STATE_2D.map((k) => c[k]);
+  // (the same size again would keep the backing store)
+  cv.width = w + 1;
+  cv.width = w;
+  STATE_2D.forEach((k, i) => Reflect.set(c, k, state[i]));
+  c.setLineDash(dash);
+}
+
+let liveLayers = false;
+/**
+ * From now on, a `Layer2D` without the options `gpu` and `readback` is a `gpu` layer. The web player and the studio call it before they make
+ * an Engine. The GPU rounds the edges of shapes and texts in its own way, so `pve render` and stills never call it.
+ */
+export function allowGpuLayers() {
+  liveLayers = true;
+}
+
+/**
+ * The transform of `c` to the px of its canvas, for a drawing that goes to a target of that size on the GPU. The
+ * `getTransform` of a context that `scaleContext2D` scaled gives logical px: the same only at output scale 1.
+ */
+export function deviceTransform(c: CanvasRenderingContext2D): DOMMatrix {
+  return CanvasRenderingContext2D.prototype.getTransform.call(c);
+}
+
 let layerRenderer: THREE.WebGLRenderer | null = null;
 /** For Layer2D.drawTo of a layer that cannot go to its target in one pass. */
 let layerComp: Compositor | null = null;
 /** Engine: the renderer that `Layer2D` layers with `gpu: true` decode on. */
 export function setLayerRenderer(r: THREE.WebGLRenderer) {
   layerRenderer = r;
+}
+/** The renderer of the engine, for a helper that draws on the GPU for a plain Canvas2D canvas. */
+export function engineRenderer(): THREE.WebGLRenderer {
+  if (!layerRenderer) throw new Error('engineRenderer: no engine yet (setLayerRenderer)');
+  return layerRenderer;
 }
 
 /**
@@ -441,20 +510,26 @@ void main() {
  *   colour of transparent texels into edges; the shader divides by alpha itself.
  * - `readback: false`: only drops `willReadFrequently`, for a caller that uploads the canvas itself as RGBA8 (igaku's
  *   print sheet). Never sample `texture` of such a layer: a GPU canvas uploaded into SRGB8_ALPHA8 stalls the GPU.
+ * - `gpu: false`: a software canvas in the web player too, where a layer without options is a `gpu` layer
+ *   (`allowGpuLayers`). For a layer whose `texture` the scene sets up itself (`flipY`, `colorSpace`, `premultiplyAlpha`).
  */
 export class Layer2D {
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D;
   texture: THREE.Texture;
+  /** The canvas may raster on the GPU. */
+  private readonly live: boolean;
   private gpu: { raw: THREE.CanvasTexture; rt: THREE.WebGLRenderTarget; pass: FSPass; premultiplied: boolean; direct?: FSPass } | null = null;
   /** `scale`: backing px per drawing px (default SCALE; pass 1 for a deliberately low-res layer, e.g. a soft glow). */
   constructor(public w = W, public h = H, scale = SCALE, o: { gpu?: boolean; premultiplied?: boolean; readback?: boolean } = {}) {
     this.canvas = document.createElement('canvas');
     this.canvas.width = Math.round(w * scale);
     this.canvas.height = Math.round(h * scale);
-    this.ctx = scaleContext2D(this.canvas.getContext('2d', { willReadFrequently: !o.gpu && (o.readback ?? true) })!, scale);
-    if (o.premultiplied && !o.gpu) throw new Error('Layer2D: premultiplied is an option of a gpu layer');
-    if (o.gpu) {
+    const gpu = o.gpu ?? (liveLayers && o.readback === undefined);
+    this.ctx = scaleContext2D(this.canvas.getContext('2d', { willReadFrequently: !gpu && (o.readback ?? true) })!, scale);
+    this.live = gpu || o.readback === false;
+    if (o.premultiplied && !gpu) throw new Error('Layer2D: premultiplied is an option of a gpu layer');
+    if (gpu) {
       const raw = new THREE.CanvasTexture(this.canvas);
       raw.premultiplyAlpha = true;
       raw.flipY = false;
@@ -475,6 +550,7 @@ export class Layer2D {
   }
   clear(color?: string) {
     const c = this.ctx;
+    if (this.live) keepOnGpu(c);
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = 1;
     c.globalCompositeOperation = 'source-over';

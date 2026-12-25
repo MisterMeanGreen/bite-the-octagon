@@ -14,12 +14,12 @@
 import * as THREE from 'three';
 import type { PaintLimb } from '../clothpaint';
 import type { SortPiece } from '../depthsort';
-import { capsule, type Lathe, type V3, type Xf } from '../puppet';
+import type { Lathe, V3, Xf } from '../puppet';
 import { warmTarget } from '../gl';
 import { debugColor, rigDebug, rigPart, rigStepEnd, rigStepStart, type RigParam, type RigProbe } from '../rig';
 import { Body, type BodyOpts, type FigureMotion, type FigurePose, type LagChannel, type Layers } from './body';
 import { angles, capsuleFrag, figureSort, FLAT_FRAG, gridHull, gridIndex, inkFrag, PLAIN_FRAG, quadIndex, rank, shader, Surf } from './gpu';
-import { inkAt, lw, type Ink } from './ink';
+import { inkAt, lw } from './ink';
 import type { GpuFigures } from './layer';
 import { Channels, type FigureSolve, type GpuFrame, type Paint2D, type Part, type PartPiece, type PartTag } from './part';
 import type { Proportions } from './proportions';
@@ -101,9 +101,12 @@ export class Character<P extends FigurePose = FigurePose, A extends object = obj
    * Paint a solve on Canvas2D with the feet at (x, y), `scale` px per unit. The halftone is a pattern on the device
    * grid: the paint samples it without smoothing. A piece that joins a pass with a host draws in the host's pass: the
    * pieces of one member (in draw order) as one painter, clipped to their capsules grown by the outline width and a
-   * unit.
+   * unit. Only a character whose parts have Canvas2D painters draws here: a part with only a GPU painter is an error
+   * (`CanvasFigures` of `figure/oncanvas` puts the GPU figure onto any canvas).
    */
   paint2d(c: CanvasRenderingContext2D, x: number, y: number, scale: number, S: CharacterSolve<P, A, K>) {
+    const gpuOnly = this.parts.find((x) => x.gpu && !x.paint2d);
+    if (gpuOnly) throw new Error(`paint2d: the part '${gpuOnly.name}' draws only on the GPU: draw this character with CanvasFigures (figure/oncanvas)`);
     const k = inkAt(this.style, scale);
     const hosts = new Set<string>();
     for (const { piece } of S.pieces) if (piece.host) hosts.add(piece.host);
@@ -162,22 +165,12 @@ export function figure<P extends FigurePose, A extends object = object, K extend
   return new Character<P, A, K>(spec);
 }
 
-/** The ink and fill of a piece on Canvas2D: one path of tapered capsules (a limb) stroked at twice the line width,
- *  then filled, so the limb has one outline with no kink at its joints. */
-export function limb2d(c: CanvasRenderingContext2D, k: Ink, caps: readonly (readonly [V3, V3, number, number])[], fill: string) {
-  c.beginPath();
-  for (const [a, b, ra, rb] of caps) capsule(c, a, b, ra, rb);
-  c.lineWidth = 2 * lw(k, k.style.lw);
-  c.strokeStyle = k.style.ink;
-  c.stroke();
-  c.fillStyle = fill;
-  c.fill();
-}
-
 // ---------------------------------------------------------------- GPU
 
 /** The most capsule impostors of one figure instance. */
 const CAPS = 640;
+/** How far a shader may push a mesh out of its vertices (units): the ink hulls and the turned face (`CharacterGL.box`). */
+const HULL_ROOM = 16;
 
 /** A figure instance on the GPU: its group, the cut it shows on, the frame it was placed in, its held key ('' when it
  *  holds none), the handles of the parts' own meshes, the channels of its build, the meshes of the helpers by key, the
@@ -408,11 +401,55 @@ export class CharacterGL<P extends FigurePose = FigurePose, A extends object = o
     f.caps.done(f.n * 6);
   }
 
+  /**
+   * The device px that the meshes of the figures on cut `cut` reach in this frame (x0, y0, x1, y1), with room for the ink
+   * hulls that the shaders push out. Null when there is no figure on the cut.
+   */
+  box(cut: number): [number, number, number, number] | null {
+    const b: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity], v = new THREE.Vector3();
+    const add = (f: Inst) => {
+      if (f.stamp !== this.frame || f.cut !== cut) return;
+      if (f.moved) {
+        f.group.updateMatrixWorld();
+        f.moved = false;
+      }
+      const e = f.group.matrix.elements, pad = HULL_ROOM * Math.sqrt(Math.abs(e[0]! * e[5]! - e[1]! * e[4]!)) + 2;
+      const walk = (o: THREE.Object3D) => {
+        const geo = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined, pos = geo?.attributes.position;
+        if (geo && pos) {
+          // a mesh made for more than it holds now draws only its first indices
+          const n = geo.index ? Math.min(geo.index.count, geo.drawRange.count) : Infinity;
+          const part = geo.index && n < geo.index.count ? geo.index : null, count = part ? n : pos.count;
+          for (let i = 0; i < count; i++) {
+            v.fromBufferAttribute(pos, part ? part.getX(i) : i).applyMatrix4(o.matrixWorld);
+            if (v.x - pad < b[0]) b[0] = v.x - pad;
+            if (v.y - pad < b[1]) b[1] = v.y - pad;
+            if (v.x + pad > b[2]) b[2] = v.x + pad;
+            if (v.y + pad > b[3]) b[3] = v.y + pad;
+          }
+        }
+        for (const k of o.children) if (k.visible) walk(k);
+      };
+      walk(f.group);
+    };
+    this.insts.forEach(add);
+    this.held.forEach(add);
+    return b[0] < b[2] ? b : null;
+  }
+
   render(target: THREE.WebGLRenderTarget, cut: number) {
+    this.renderAt(target, cut, 0, 0);
+  }
+
+  /** `render` into a target whose first px is the device px (x, y): a target for a part of the canvas. A method of its
+   *  own: a host may call `render` with an argument more (the mask of a print sheet). */
+  renderAt(target: THREE.WebGLRenderTarget, cut: number, x: number, y: number) {
     const r = target.texture.image as { width: number; height: number }, cam = this.cam;
-    if (cam.right !== r.width || cam.top !== r.height) {
-      cam.right = r.width;
-      cam.top = r.height;
+    if (cam.left !== x || cam.bottom !== y || cam.right !== x + r.width || cam.top !== y + r.height) {
+      cam.left = x;
+      cam.right = x + r.width;
+      cam.bottom = y;
+      cam.top = y + r.height;
       cam.updateProjectionMatrix();
     }
     const show = (f: Inst) => {

@@ -45,14 +45,14 @@ Shared helpers for the `*.bench.ts` files. Imported by `bun test` through the re
 
 All effect benchmarks: the `bench` arrays of the `<module>.bench.ts` files next to the engine modules. Importable by `bun test`: the bench files load engine runtime code only inside setup.
 
-- const `BENCH: readonly EffectBench[]` bench/registry.ts:79
-- const `NON_EFFECT_MODULES = ['assets', 'audio', 'bake', 'cpu/noise', 'cpu/thread.worker', 'domcs…` bench/registry.ts:90 — Engine modules that do no GPU or draw work in a frame of a video: they need no bench file.
+- const `BENCH: readonly EffectBench[]` bench/registry.ts:80
+- const `NON_EFFECT_MODULES = ['assets', 'audio', 'bake', 'cpu/noise', 'cpu/thread.worker', 'domcs…` bench/registry.ts:91 — Engine modules that do no GPU or draw work in a frame of a video: they need no bench file.
 
 ## @pve/engine/bench/runner
 
 In-page GPU benchmark (docs/DESIGN.md section 12): runs the registry and one `scene.<clip id>` benchmark per loaded timeline entry against the live engine. With EXT_disjoint_timer_query_webgl2 each iteration is one TIME_ELAPSED query (meth…
 
-- fn `runBench(engine: Engine, opts: BenchOptions = {}): Promise<BenchPageResult>` bench/runner.ts:35
+- fn `runBench(engine: Engine, opts: BenchOptions = {}): Promise<BenchPageResult>` bench/runner.ts:36
 
 ## @pve/engine/bench/types
 
@@ -123,17 +123,17 @@ clothpaint: Canvas2D drawing of solved cloth grids (garments, straps) together w
 
 Runs effects.c on a software renderer (../software.ts): the last pass of the engine with its bloom (post.ts) and the JPEG effect (jpeg.ts), as WebAssembly on some threads. The picture leaves WebGL, goes through the effect and comes back in…
 
-- const `STACK = 262144` cpu/cpu.ts:31 — Bytes of stack for each thread that is not the page (the page has the one of the module).
-- fn `filmNumbers(p: PostParams, time: number, hasHud: boolean): FilmNumbers` cpu/cpu.ts:35
-- class `class Effects` cpu/cpu.ts:45 — effects.wasm with its memory and threads, without WebGL (a test runs it alone).
+- const `STACK = 262144` cpu/cpu.ts:32 — Bytes of stack for each thread that is not the page (the page has the one of the module).
+- fn `filmNumbers(p: PostParams, time: number, hasHud: boolean): FilmNumbers` cpu/cpu.ts:36
+- class `class Effects` cpu/cpu.ts:46 — effects.wasm with its memory and threads, without WebGL (a test runs it alone).
   - input, hud, film, resaved, threads, load(), thread(), drawFilm(), saveJpeg(), drawNoise(), close()
-- fn `startCpuEffects(): Promise<void>` cpu/cpu.ts:123 — Engine: loads the effects on a software renderer.
-- fn `loadCpuEffects(): Promise<Effects>` cpu/cpu.ts:129 — effects.wasm with its threads, which join when they are ready.
-- fn `cpuEffects(job: 'film' | 'noise' | 'jpeg'): Effects | null` cpu/cpu.ts:144 — The effects for the CPU, where they are the faster way to do `job`, or null: the shaders draw.
-- fn `readTexture(r: THREE.WebGLRenderer, tex: THREE.Texture, out: Uint16Array | Uint8Array)` cpu/cpu.ts:150 — Reads all of a W x H texture into `out`: half floats, or bytes as the texture holds them.
-- fn `writeTarget(r: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, px: Uint16Array | Uint8Array | Float32Array)` cpu/cpu.ts:162 — Fills the W x H target `rt` with the picture `px`.
-- fn `isFrame(tex: THREE.Texture)` cpu/cpu.ts:175 — True when `tex` holds a W x H picture of half floats, RGBA.
-- types: `EffectsC` :18, `FilmNumbers` :34
+- fn `startCpuEffects(): Promise<void>` cpu/cpu.ts:124 — Engine: loads the effects on a software renderer.
+- fn `loadCpuEffects(): Promise<Effects>` cpu/cpu.ts:130 — effects.wasm with its threads, which join when they are ready.
+- fn `cpuEffects(job: 'film' | 'noise' | 'jpeg'): Effects | null` cpu/cpu.ts:145 — The effects for the CPU, where they are the faster way to do `job`, or null: the shaders draw.
+- fn `readTexture(r: THREE.WebGLRenderer, tex: THREE.Texture, out: Uint16Array | Uint8Array)` cpu/cpu.ts:151 — Reads all of a W x H texture into `out`: half floats, or bytes as the texture holds them.
+- fn `writeTarget(r: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget, px: Uint16Array | Uint8Array | Float32Array)` cpu/cpu.ts:163 — Fills the W x H target `rt` with the picture `px`.
+- fn `isFrame(tex: THREE.Texture)` cpu/cpu.ts:177 — True when `tex` holds a W x H picture of half floats, RGBA.
+- types: `EffectsC` :19, `FilmNumbers` :35
 
 ## @pve/engine/cpu/noise
 
@@ -274,9 +274,9 @@ Canvas2D drawing helpers with no story content: paths, edged boxes, a graph grid
 
 The engine: owns the renderer, loads scenes for the timeline, renders any song time deterministically (with preroll for stateful scenes), composites transitions, HUD, post.
 
-- class `class Engine` engine.ts:99
+- class `class Engine` engine.ts:100
   - renderer, ctx, assets, audio, lyrics, hud, post, comp, loaded, mixRT, sumRT, newRT, avgRT, tiles, lastSamples, lastErrors, lastShaded, finalRT, readback, blit, xfade, accum, generation, lastPost, errors, hudOff, overlayLoader, overlayScene, timeline, init(), warmNext(), paceLoads(), ensureClip(), renderClip(), reload(), reloadOverlay(), duration, setResolution(), prepare(), liveTime(), frameFor(), render(), composite(), readPixels(), readPixelsAsync(), RGB_BYTES, readStart(), readFinish(), dispose()
-- types: `TimelineEntry` :22, `EngineProject` :48, `InitProgress` :75, `AdaptiveSampling` :83
+- types: `TimelineEntry` :23, `EngineProject` :49, `InitProgress` :76, `AdaptiveSampling` :84
 
 ## @pve/engine/figure/bake
 
@@ -285,7 +285,7 @@ The baked design of a garment on a lathe: painted once into textures in the lath
 - fn `rectUV(p0: number, p1: number, y0: number, y1: number): number[][]` figure/bake.ts:12 — A rectangle in (phi, y).
 - fn `offsets(uv: UVs)` figure/bake.ts:15 — The turns to paint a shape at: itself, and a turn over where it comes near the back seam (phi = +-pi).
 - class `class Bake` figure/bake.ts:30 — The design of a garment in its lathe's rest coordinates, painted once: canvas x = phi * a(y) (the ring's half…
-  - col, mask, gc, gm, colTex, maskTex, res, ax, a(), u(), v(), fill(), line(), art(), done()
+  - col, mask, gc, gm, colTex, maskTex, lost, res, ax, a(), u(), v(), fill(), line(), art(), done()
 - types: `UVs` :9
 
 ## @pve/engine/figure/body
@@ -306,71 +306,61 @@ A character: a body (`figure/body`: proportions, springs, the hooks of the hands
 
 - class `class Character<P extends FigurePose = FigurePose, A extends object = object, K extends string = string>` figure/character.ts:57 — A character of a body, a style and parts (see the header).
   - body, style, parts, params, solve(), paint2d(), probe()
-- fn `figure<P extends FigurePose, A extends object = object, K extends string = string>(spec: CharacterSpec<P, A, K>): Character<P, A, K>` figure/character.ts:161 — A character of a body, a style and parts.
-- fn `limb2d(c: CanvasRenderingContext2D, k: Ink, caps: readonly (readonly [V3, V3, number, number])[], fill: string)` figure/character.ts:167 — The ink and fill of a piece on Canvas2D: one path of tapered capsules (a limb) stroked at twice the line widt…
-- class `class CharacterGL<P extends FigurePose = FigurePose, A extends object = object, K extends string = string> implements GpuFigures` figure/character.ts:218 — The GPU painter of a character (`GpuFigures` of `figure/layer`).
-  - reserve(), warm(), draw(), render(), clear()
-- types: `CharacterSpec` :30, `CharacterSolve` :43, `SolveOpts` :51, `CharacterGLOpts` :204, `CharacterDraw` :210
+- fn `figure<P extends FigurePose, A extends object = object, K extends string = string>(spec: CharacterSpec<P, A, K>): Character<P, A, K>` figure/character.ts:164 — A character of a body, a style and parts.
+- class `class CharacterGL<P extends FigurePose = FigurePose, A extends object = object, K extends string = string> implements GpuFigures` figure/character.ts:211 — The GPU painter of a character (`GpuFigures` of `figure/layer`).
+  - reserve(), warm(), draw(), box(), render(), renderAt(), clear()
+- types: `CharacterSpec` :30, `CharacterSolve` :43, `SolveOpts` :51, `CharacterGLOpts` :197, `CharacterDraw` :203
 
 ## @pve/engine/figure/drill
 
 A drill: a twin-tail wound as a helix ribbon (a ringlet, a drill curl), hung from a card on the head. The shape is data (`DrillShape`: the turns, the length, the radius and its taper, the bend of the springs, the light); the code is the sa…
 
-- fn `drillGeom(S: DrillShape, d: DrillPose, spin: number, bend: number, px: number)` figure/drill.ts:78 — The helix of a drill in its own frame: the ribbon point `at(s, v)` (projected x, y and depth: the coil is see…
-- fn `paintDrill2d(c: CanvasRenderingContext2D, k: Ink, S: DrillShape, L: DrillLook, d: DrillPose, spin: number, bend: number, px: number, o: DrillPaint = …` figure/drill.ts:180 — One drill on Canvas2D in its own frame (the root at 0, the coil down +y; mirror the context for a drill of th…
-- const `DRILL_CARDS = ['drillR', 'drillL'] as const` figure/drill.ts:430 — The head card names of the drills: her right one, her left one.
-- fn `solveDrills(D: DrillsDef, R: Rig, p: { drillR?: DrillPose; drillL?: DrillPose; drillMood?: number }, lag: Readonly<Record<string, number>>): DrillSta…` figure/drill.ts:436 — The drills of a pose on the head cards of rig R (`DRILL_CARDS`): each hangs from its card, swung by the pose …
-- fn `drillCard(dr: DrillState): DOMMatrix` figure/drill.ts:466 — The card of a drill: the transform from its own frame (`drillGeom`) to figure units.
-- const `DRILL_MIN = 0.001` figure/drill.ts:477 — A drill smaller than this (its `size`) is left out.
-- fn `paintDrillOn2d(c: CanvasRenderingContext2D, k: Ink, D: DrillsDef, dr: DrillState, scale: number)` figure/drill.ts:480 — A drill on Canvas2D in figure space, on its card (`paintDrill2d`).
-- fn `drillFrag(style: FigureStyle, g: { line: RGB; gloss: RGB })` figure/drill.ts:504 — The shader of a drill's ribbon (`shader` of `figure/gpu`).
-- const `DRILL_SEGS = 512` figure/drill.ts:528 — The most segments of a drill on the GPU, and the vertices of its ribbon and of its core.
-- const `DRILL_VERTS = DRILL_SEGS * 6` figure/drill.ts:529
-- const `DRILL_CORE_VERTS = 30 + 48` figure/drill.ts:530
-- fn `drillIndex(): number[]` figure/drill.ts:533 — The indices of a drill's ribbon (6 vertices a segment: its upper rim, its ridge, its lower rim at both ends).
-- fn `drillCoreIndex(): number[]` figure/drill.ts:540 — A drill's core (a strip of 15 points down one side and back up the other: 0..29), its cap (a fan of 24 points…
-- fn `putDrill(s: Surf, core: Surf, D: DrillsDef, dr: DrillState, scale: number, G: number, col: { fill: RGB; hollow: RGB; ink: RGB }, depth: DrillDepth): …` figure/drill.ts:556 — A drill on the GPU: its ribbon on `s` (`drillIndex`, the material of `drillFrag`) and, under the coils as the…
-- fn `drillTag(dr: DrillState)` figure/drill.ts:615 — The place of a drill's tag on a figure: the side, over the head (layer 3) or behind all (layer 0).
-- types: `DrillPose` :25, `DrillShape` :45, `DrillLook` :67, `DrillPaint` :168, `DrillsDef` :389, `DrillState` :410, `DrillDepth` :547
+- fn `drillGeom(S: DrillShape, d: DrillPose, spin: number, bend: number, px: number)` figure/drill.ts:79 — The helix of a drill in its own frame: the ribbon point `at(s, v)` (projected x, y and depth: the coil is see…
+- fn `paintDrill2d(c: CanvasRenderingContext2D, k: Ink, S: DrillShape, L: DrillLook, d: DrillPose, spin: number, bend: number, px: number, o: DrillPaint = …` figure/drill.ts:181 — One drill on Canvas2D in its own frame (the root at 0, the coil down +y; mirror the context for a drill of th…
+- const `DRILL_CARDS = ['drillR', 'drillL'] as const` figure/drill.ts:431 — The head card names of the drills: her right one, her left one.
+- fn `solveDrills(D: DrillsDef, R: Rig, p: { drillR?: DrillPose; drillL?: DrillPose; drillMood?: number }, lag: Readonly<Record<string, number>>): DrillSta…` figure/drill.ts:437 — The drills of a pose on the head cards of rig R (`DRILL_CARDS`): each hangs from its card, swung by the pose …
+- fn `drillCard(dr: DrillState): DOMMatrix` figure/drill.ts:467 — The card of a drill: the transform from its own frame (`drillGeom`) to figure units.
+- const `DRILL_MIN = 0.001` figure/drill.ts:478 — A drill smaller than this (its `size`) is left out.
+- fn `drillFrag(style: FigureStyle, g: { line: RGB; gloss: RGB })` figure/drill.ts:489 — The shader of a drill's ribbon (`shader` of `figure/gpu`).
+- const `DRILL_SEGS = 512` figure/drill.ts:513 — The most segments of a drill on the GPU, and the vertices of its ribbon and of its core.
+- const `DRILL_VERTS = DRILL_SEGS * 6` figure/drill.ts:514
+- const `DRILL_CORE_VERTS = 30 + 48` figure/drill.ts:515
+- fn `drillIndex(): number[]` figure/drill.ts:518 — The indices of a drill's ribbon (6 vertices a segment: its upper rim, its ridge, its lower rim at both ends).
+- fn `drillCoreIndex(): number[]` figure/drill.ts:525 — A drill's core (a strip of 15 points down one side and back up the other: 0..29), its cap (a fan of 24 points…
+- fn `putDrill(s: Surf, core: Surf, D: DrillsDef, dr: DrillState, scale: number, G: number, col: { fill: RGB; hollow: RGB; ink: RGB }, depth: DrillDepth): …` figure/drill.ts:541 — A drill on the GPU: its ribbon on `s` (`drillIndex`, the material of `drillFrag`) and, under the coils as the…
+- fn `drillTag(dr: DrillState)` figure/drill.ts:600 — The place of a drill's tag on a figure: the side, over the head (layer 3) or behind all (layer 0).
+- types: `DrillPose` :26, `DrillShape` :46, `DrillLook` :68, `DrillPaint` :169, `DrillsDef` :390, `DrillState` :411, `DrillDepth` :532
 
 ## @pve/engine/figure/face
 
-The face of a figure as a part. A face is data (`FaceDef`); the code is the same for every face. It lies on a head (`figure/head`): its Canvas2D features on the face lathe (front-view anchors, `Lathe.frame`), its GPU features on patches of…
+The face of a figure as a part. A face is data (`FaceDef`); the code is the same for every face. It lies on a head (`figure/head`): its features are meshes on patches of the head's surface by (phi, y) (`HeadSurface`). solve `solveFace`: th…
 
-- const `FACE_MOUTHS: FaceMouths` figure/face.ts:93 — The mouths of an anime face (the shout: wide open, teeth and tongue).
-- fn `faceExpr(p: FaceParams<string, string>, M: FaceMouths = FACE_MOUTHS): FaceExpr` figure/face.ts:118 — The expression of a pose: the preset (`expr`, default neutral) with the pose's own fields over it.
-- fn `mouthShape(p: FaceParams<string, string>, fe: FaceExpr, M: FaceMouths = FACE_MOUTHS): MouthShape | null` figure/face.ts:135 — The mouth shape of a pose: `mouthShape`, a viseme, a named open mouth, or the vocal.
-- fn `solveFace(p: FaceParams<string, string>, M: FaceMouths = FACE_MOUTHS): FaceState` figure/face.ts:146 — Solve the face of a pose (both renderers draw this).
-- fn `mouthBowl(D: MouthBowlDef, ms: MouthShape, y: number)` figure/face.ts:636 — The measures of the open mouth (front view, the mouth line at y): the half width, the lip's corners and middl…
-- fn `mouthSide(M: MouthFlat, L: Lathe, H: Xf, fs: FaceState, card: boolean): MouthSide | null` figure/face.ts:726 — The mouth of a head turned to the side (`MouthFlat.side`).
-- fn `sheetFrame(L: Lathe, H: Xf, y0: number, d: number, lift: number): { m: [number, number, number, number, number, number]; z: (x: number, y: number) =>…` figure/face.ts:805 — The frame of a flat sheet stuck on the face lathe at height y (a card of kind `sheet`): its x along the ring,…
-- fn `paintFace2d(c: CanvasRenderingContext2D, k: Ink, def: FaceDef, L: Lathe, H: Xf, fs: FaceState, face: readonly Pts[])` figure/face.ts:830 — Paint the face's features on Canvas2D (figure space) on head transform H over the face lathe L, inside `face`…
-- fn `paintFaceOver2d(c: CanvasRenderingContext2D, k: Ink, def: FaceDef, L: Lathe, H: Xf, fs: FaceState)` figure/face.ts:868 — Paint the cards of the face that go over the hair (Canvas2D): the cards of a face channel (sweat).
-- const `EYE_KIND: Readonly<Record<FaceEyes, number>>` figure/face.ts:880 — The eye states on the GPU (uniform `uKind`).
-- fn `eyeFrag(E: EyeGpu): string` figure/face.ts:912 — The fragment shader of a GPU eye (uniforms of `eyeMat`).
-  - GLSL: `float segDist(vec2 p, vec2 a, vec2 b)` :929
-- fn `eyeMat(E: EyeGpu, side: -1 | 1, morph: readonly [number, number]): THREE.ShaderMaterial` figure/face.ts:1104 — The material of a GPU eye (side s): the patch's shader with the eye's uniforms.
-- fn `mouthFrag(M: MouthGpu): string` figure/face.ts:1128 — The fragment shader of the GPU mouth (uniforms of `mouthMat`).
-- fn `mouthMat(M: MouthGpu): THREE.ShaderMaterial` figure/face.ts:1218 — The material of the GPU mouth.
-- fn `addFace(def: FaceDef, root: THREE.Group, S: HeadSurface, morph: readonly [number, number], skin?: THREE.ShaderMaterial): FaceGL` figure/face.ts:1306 — Add the GPU features of `def` to a head group (head space) on surface S, in the order of the header: the mark…
-- fn `poseFace(h: FaceGL, fs: FaceState): void` figure/face.ts:1361 — Set the GPU features for a face state: the blush, the eyes (their state, opening, squint, iris, gaze, brows, …
-- const `FACE_PARAMS: Readonly<Record<string, RigParam>>` figure/face.ts:1418 — The settings of the face fields for `pve rig` (the eye and mouth states of every face).
-- fn `facePart<P extends FigurePose & FaceParams<string, string>>(def: FaceDef, surf: FaceSurface, o: { when?: (p: P) => boolean } = {}): Part<P, FacePartS…` figure/face.ts:1447 — The face `def` on the head of a character (`figure/part`), on the surface `surf`, for the poses of `when` (de…
-- types: `FaceEyes` :38, `FaceMouth` :40, `FaceParams` :43, `FaceMouths` :79, `FaceState` :107, `EyePt` :155, `EyeLine` :158, `LidPt` :162, `AnimeEyeFlat` :168, `DotEyeFlat` :200, `EyeFlat` :213, `MouthFlat` :237, `MouthBowlDef` :271, `MouthSideDef` :285, `BlushFlat` :289, `FacePatch` :300, `GPt` :303, `EyeGpu` :308, `Poly` :337, `AnimeEyeGpu` :340, `DotEyeGpu` :380, `MouthGpu` :389, `CardShow` :418, `CardFlat` :424, `CardGpu` :434, `FaceCard` :448, `FaceDef` :451, `MouthSide` :718, `FaceGL` :1289, `FaceSurface` :1410, `FacePartState` :1435
+- const `FACE_MOUTHS: FaceMouths` figure/face.ts:85 — The mouths of an anime face (the shout: wide open, teeth and tongue).
+- fn `faceExpr(p: FaceParams<string, string>, M: FaceMouths = FACE_MOUTHS): FaceExpr` figure/face.ts:110 — The expression of a pose: the preset (`expr`, default neutral) with the pose's own fields over it.
+- fn `mouthShape(p: FaceParams<string, string>, fe: FaceExpr, M: FaceMouths = FACE_MOUTHS): MouthShape | null` figure/face.ts:127 — The mouth shape of a pose: `mouthShape`, a viseme, a named open mouth, or the vocal.
+- fn `solveFace(p: FaceParams<string, string>, M: FaceMouths = FACE_MOUTHS): FaceState` figure/face.ts:138 — Solve the face of a pose (both renderers draw this).
+- const `EYE_KIND: Readonly<Record<FaceEyes, number>>` figure/face.ts:313 — The eye states on the GPU (uniform `uKind`).
+- fn `eyeFrag(E: EyeGpu): string` figure/face.ts:345 — The fragment shader of a GPU eye (uniforms of `eyeMat`).
+  - GLSL: `float segDist(vec2 p, vec2 a, vec2 b)` :362
+- fn `eyeMat(E: EyeGpu, side: -1 | 1, morph: readonly [number, number]): THREE.ShaderMaterial` figure/face.ts:537 — The material of a GPU eye (side s): the patch's shader with the eye's uniforms.
+- fn `mouthFrag(M: MouthGpu): string` figure/face.ts:561 — The fragment shader of the GPU mouth (uniforms of `mouthMat`).
+- fn `mouthMat(M: MouthGpu): THREE.ShaderMaterial` figure/face.ts:651 — The material of the GPU mouth.
+- fn `addFace(def: FaceDef, root: THREE.Group, S: HeadSurface, morph: readonly [number, number], skin?: THREE.ShaderMaterial): FaceGL` figure/face.ts:739 — Add the GPU features of `def` to a head group (head space) on surface S, in the order of the header: the mark…
+- fn `poseFace(h: FaceGL, fs: FaceState): void` figure/face.ts:794 — Set the GPU features for a face state: the blush, the eyes (their state, opening, squint, iris, gaze, brows, …
+- const `FACE_PARAMS: Readonly<Record<string, RigParam>>` figure/face.ts:849 — The settings of the face fields for `pve rig` (the eye and mouth states of every face).
+- fn `facePart<P extends FigurePose & FaceParams<string, string>>(def: FaceDef, surf: FaceSurface, o: { when?: (p: P) => boolean } = {}): Part<P, FacePartS…` figure/face.ts:877 — The face `def` on the head of a character (`figure/part`), on the surface `surf`, for the poses of `when` (de…
+- types: `FaceEyes` :30, `FaceMouth` :32, `FaceParams` :35, `FaceMouths` :71, `FaceState` :99, `FacePatch` :146, `GPt` :149, `EyeGpu` :154, `Poly` :183, `AnimeEyeGpu` :186, `DotEyeGpu` :226, `MouthGpu` :235, `CardShow` :264, `CardGpu` :272, `FaceCard` :286, `FaceDef` :289, `FaceGL` :722, `FaceSurface` :843, `FacePartState` :866
 
 ## @pve/engine/figure/footwear
 
-The footwear of a figure: a boot (or a shoe) as a definition (`BootDef`: the shaft, the foot, the sole, the straps with their buckles, the laces, the seams and the lugs, as numbers) and the code that is the same for every boot: 2D `paintBo…
+The footwear of a figure: a boot (or a shoe) as a definition (`BootDef`: the shaft, the foot, the sole, the straps with their buckles, the laces, the seams and the lugs, as numbers) and the code that is the same for every boot: GPU `makeBo…
 
-- fn `paintBoot2d(c: CanvasRenderingContext2D, k: Ink, def: BootDef, s: number, side: number, facing: number, flex: number, pivotY: number)` figure/footwear.ts:126 — The boot of `def` in ankle space, side `s` of the figure.
-- fn `paintBootOn(c: CanvasRenderingContext2D, k: Ink, def: BootDef, s: number, A: V3, X: Xf, flex: number, pivotY: number, drop: number)` figure/footwear.ts:200 — The boot of `def` on a shin: at the ankle point `A`, slid `drop` units down the shaft, turned with the shaft …
-- fn `makeBoot(def: BootDef, side: -1 | 1, pivot: V3): THREE.Group` figure/footwear.ts:350 — The boot of `def` (`side` -1 the right boot, +1 the left) in ankle space (+y down, +z to the toe), as cel-sha…
-- fn `bootPiece(def: BootDef, side: -1 | 1, pivot: V3, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): { boot: THREE.Grou…` figure/footwear.ts:452 — The boot of `def` for a figure layer (`figure/gpu`): `makeBoot` with the foot merged on its own (it turns at …
-- fn `poseBoot(boot: THREE.Object3D, foot: THREE.Object3D, X: Xf, drop: number, flex: number, roll: number)` figure/footwear.ts:469 — Place a boot of `bootPiece` on its shin: the shaft frame `X` (`bootFrame`), slid `drop` units down it (`bootD…
-- fn `footwearPart<P extends FigurePose>(def: BootDef, P: Proportions, o: FootwearPartOpts<P> = {}): Part<P, BootState[]>` figure/footwear.ts:497 — The boots of `def` as a part (`figure/part`) of a body of proportions `P`, one on each leg of the rig.
-- fn `lugTeeth(x0: number, x1: number, n: number, y: number, h: number, w: readonly [number, number], gap?: readonly [number, number, number]): Q[]` figure/footwear.ts:545 — The 2D teeth of a lugged sole (ankle space, from x1 back to x0): `n` teeth between `y` (the sole's bottom) an…
-- fn `plainShoe(foot: Proportions['foot'], look: BootLook): BootDef` figure/footwear.ts:561 — A plain low shoe for a foot of the proportions `foot` (`Proportions.foot`: the ankle point at the pivot's hei…
-- types: `BootRing` :31, `BootBand` :35, `BootPt` :38, `BootLook` :42, `BootDef` :49, `BootState` :478, `FootwearPartOpts` :484
+- fn `makeBoot(def: BootDef, side: -1 | 1, pivot: V3): THREE.Group` figure/footwear.ts:217 — The boot of `def` (`side` -1 the right boot, +1 the left) in ankle space (+y down, +z to the toe), as cel-sha…
+- fn `bootPiece(def: BootDef, side: -1 | 1, pivot: V3, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): { boot: THREE.Grou…` figure/footwear.ts:319 — The boot of `def` for a figure layer (`figure/gpu`): `makeBoot` with the foot merged on its own (it turns at …
+- fn `poseBoot(boot: THREE.Object3D, foot: THREE.Object3D, X: Xf, drop: number, flex: number, roll: number)` figure/footwear.ts:336 — Place a boot of `bootPiece` on its shin: the shaft frame `X` (`bootFrame`), slid `drop` units down it (`bootD…
+- fn `footwearPart<P extends FigurePose>(def: BootDef, P: Proportions, o: FootwearPartOpts<P> = {}): Part<P, BootState[]>` figure/footwear.ts:357 — The boots of `def` as a part (`figure/part`) of a body of proportions `P`, one on each leg of the rig: `bootP…
+- fn `plainShoe(foot: Proportions['foot'], look: BootLook): BootDef` figure/footwear.ts:399 — A plain low shoe for a foot of the proportions `foot` (`Proportions.foot`: the ankle point at the pivot's hei…
+- types: `BootRing` :26, `BootBand` :30, `BootLook` :34, `BootDef` :41, `BootState` :345, `FootwearPartOpts` :348
 
 ## @pve/engine/figure/gait
 
@@ -399,14 +389,14 @@ The garments of a figure: cloth that hangs on the body (skirts, a coat tail, an 
 - fn `loopBand(pts: readonly V3[], cols: number, rows: number): { front: Float32Array; back: Float32Array; bottom: Float32Array }` figure/garment.ts:475 — A loop's band on its sheet: for each point of a grid of the sheet (cols x rows, row-major, in one space), its…
 - fn `garmentCss(st: FigureStyle, c: GarmentInk): string` figure/garment.ts:489 — The CSS colour of an ink.
 - fn `garmentBytes(st: FigureStyle, c: GarmentInk): RGB` figure/garment.ts:491 — The sheet bytes of an ink.
-- fn `paintGarments(c: CanvasRenderingContext2D, k: Ink, list: readonly Garment[], S: GarmentSolve, o: GarmentPaint): number` figure/garment.ts:533 — Paint the solved garments of `list` that have a design, and the limbs, in one depth order on Canvas2D (figure…
-- fn `garmentFrag(style: FigureStyle, light: number)` figure/garment.ts:622 — The fragment shader of a cloth garment: its baked design (aux.xy) with the static halftone (mask r) and the v…
-- const `STRAP_FRAG = '…'` figure/garment.ts:651 — A strap: aux.x the length along it, aux.y across (-1..1), aux.z its half width (with the outer half of the in…
-- const `LOOP_FRAG = '…'` figure/garment.ts:667 — A loop's sheet (`loopBand`): aux.x, aux.y, aux.z the distances along the cloth to its front side, back side a…
-- class `class GarmentGL` figure/garment.ts:713 — The GPU painter of a garment list for one renderer: the bakes of the cloth designs (once per garment, resolut…
+- fn `paintGarments(c: CanvasRenderingContext2D, k: Ink, list: readonly Garment[], S: GarmentSolve, o: GarmentPaint): number` figure/garment.ts:530 — Paint the solved garments of `list` that have a design, and the limbs, in one depth order on Canvas2D (figure…
+- fn `garmentFrag(style: FigureStyle, light: number)` figure/garment.ts:612 — The fragment shader of a cloth garment: its baked design (aux.xy) with the static halftone (mask r) and the v…
+- const `STRAP_FRAG = '…'` figure/garment.ts:641 — A strap: aux.x the length along it, aux.y across (-1..1), aux.z its half width (with the outer half of the in…
+- const `LOOP_FRAG = '…'` figure/garment.ts:657 — A loop's sheet (`loopBand`): aux.x, aux.y, aux.z the distances along the cloth to its front side, back side a…
+- class `class GarmentGL` figure/garment.ts:703 — The GPU painter of a garment list for one renderer: the bakes of the cloth designs (once per garment, resolut…
   - materials(), draw()
-- fn `garmentPart<P extends FigurePose, A extends object = object, K extends string = string>(spec: GarmentPartSpec<P, A, K>): Part<P, GarmentSolve | null,…` figure/garment.ts:980 — The garments as a part of a character (`figure/part`): `solve` hangs them for the pose (`wear`, `solveGarment…
-- types: `GarmentInk` :39, `GarmentPanel` :44, `ClothDesign` :69, `GarmentCard` :83, `StrapDesign` :93, `Garment` :102, `GarmentRest` :113, `GarmentOn` :132, `GarmentSolve` :142, `LegRadii` :395, `GarmentPaint` :515, `GarmentHost` :685, `GarmentFrame` :696, `GarmentMats` :704, `GarmentWear` :896, `GarmentFront` :907, `GarmentPartSpec` :922
+- fn `garmentPart<P extends FigurePose, A extends object = object, K extends string = string>(spec: GarmentPartSpec<P, A, K>): Part<P, GarmentSolve | null,…` figure/garment.ts:955 — The garments as a part of a character (`figure/part`): `solve` hangs them for the pose (`wear`, `solveGarment…
+- types: `GarmentInk` :39, `GarmentPanel` :44, `ClothDesign` :69, `GarmentCard` :83, `StrapDesign` :93, `Garment` :102, `GarmentRest` :113, `GarmentOn` :132, `GarmentSolve` :142, `LegRadii` :395, `GarmentPaint` :513, `GarmentHost` :675, `GarmentFrame` :686, `GarmentMats` :694, `GarmentWear` :886, `GarmentPartSpec` :898
 
 ## @pve/engine/figure/gpu
 
@@ -452,77 +442,67 @@ The GPU kit of the figure painters: a figure drawn as triangle meshes into an or
 
 ## @pve/engine/figure/hair
 
-Hair as a part of a figure. A hair is data (`HairDef`); the code is the same for every hair. Its pieces: shell the hair volume over the head with an opening for the face: on Canvas2D a lathe band from the crown down to its hem (`Hem`), wit…
+Hair as a part of a figure. A hair is data (`HairDef`); the code is the same for every hair. Its pieces: shell the hair volume over the head with an opening for the face: a crown mesh down to its hem (`Hem`), with an inner hem ring that cl…
 
-- fn `hemAt(h: Hem, phi: number): number` figure/hair.ts:59 — The height of a hem at angle phi (see `Hem`).
-- fn `hairCards(def: HairDef): { name: string; at: V3 }[]` figure/hair.ts:256 — The head cards of a hair's drills (`BodyOpts.cards` of `figure/body`): `drillR`, `drillL`.
-- fn `solveHair(def: HairDef, R: Rig, p: HairParams, lag: Readonly<Record<string, number>>): HairState` figure/hair.ts:320 — The hair of a pose on rig R (the head bone, the head cards of its drills) with the lag of the springs.
-- fn `shellHem2d(S: ShellFlat, phi: number): number` figure/hair.ts:337 — The y of the 2D shell's hem at phi: its hem, with the face opening.
-- fn `paintHairBack2d(c: CanvasRenderingContext2D, k: Ink, s: HairState)` figure/hair.ts:383 — The hair under the face (Canvas2D, figure space): the side locks that face away (under the shell), the shell …
-- fn `paintHairFront2d(c: CanvasRenderingContext2D, k: Ink, s: HairState, face: readonly Pts[])` figure/hair.ts:394 — The hair over the face (Canvas2D, figure space): the shell that draws over the head, the bangs, the locks tha…
-- fn `paintDrills2d(c: CanvasRenderingContext2D, k: Ink, s: HairState, front: boolean, scale: number)` figure/hair.ts:452 — The drills of one side of the head on Canvas2D (figure space): those that draw over the head (`front`) or beh…
-- fn `hairShellGeo(S: HairGpu['shell']): THREE.BufferGeometry` figure/hair.ts:477 — The crown mesh of a GPU shell (head space): rows from the top ring down to the hem, then an inner hem ring th…
-- fn `hairTuftGeo(t: Tuft, segs = 14): THREE.BufferGeometry` figure/hair.ts:529 — One tuft: a hex lens section (a ridge on its outer face) swept along a Catmull-Rom spline from root to tip, `…
-- fn `hairTuftsGeo(tufts: readonly Tuft[]): THREE.BufferGeometry` figure/hair.ts:577 — The tufts of a list (bangs, locks) as one mesh (head space).
-- fn `hairClipGeo(C: NonNullable<HairGpu['clip']>): THREE.BufferGeometry` figure/hair.ts:582 — The accessory of a GPU hair: its outline extruded and bevelled, centred, turned, placed (head space).
-- fn `hairMat(L: HairLook): THREE.ShaderMaterial` figure/hair.ts:606 — The cel shader of the hair (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it in a figu…
-- fn `hairClipMat(L: ClipLook): THREE.ShaderMaterial` figure/hair.ts:666 — The cel shader of an accessory (see `hairMat`).
-- fn `bladeIndex(n: number, sub: number): number[]` figure/hair.ts:696 — The blade of an ahoge (n points, odd: one side up to the tip, the other back) smoothed with `sub` points a se…
-- fn `putAhoge(s: Surf, A: AhogeDef, outlinePts: readonly Q[], G: number, z: number, fill: RGB, ink: RGB)` figure/hair.ts:708 — The ahoge of a state on `s` (`bladeIndex(outline length, A.gpu.sub)`, a flat tint): its smoothed outline, the…
-- fn `hairPart<P extends FigurePose & HairParams>(def: HairDef, o: { when?: (p: P) => boolean; swap?: boolean } = {}): Part<P, HairPartState | null>` figure/hair.ts:757 — The hair of `def` as a part of a character (`figure/part`), for the poses of `when` (default all).
-- types: `HairInk` :40, `Hem` :49, `SurfLine` :73, `ShellFlat` :81, `BangsFlat` :101, `HairShape` :115, `LockFlat` :123, `ClipFlat` :138, `AhogeDef` :152, `ShellRing` :166, `Tuft` :170, `HairLook` :175, `ClipLook` :194, `HairGpu` :197, `HairDef` :228, `HairSwap` :239, `HairParams` :242, `LockState` :265, `HairState` :268, `HairPartState` :723
+- fn `hemAt(h: Hem, phi: number): number` figure/hair.ts:49 — The height of a hem at angle phi (see `Hem`).
+- fn `hairCards(def: HairDef): { name: string; at: V3 }[]` figure/hair.ts:168 — The head cards of a hair's drills (`BodyOpts.cards` of `figure/body`): `drillR`, `drillL`.
+- fn `solveHair(def: HairDef, R: Rig, p: HairParams, lag: Readonly<Record<string, number>>): HairState` figure/hair.ts:221 — The hair of a pose on rig R (the head bone, the head cards of its drills) with the lag of the springs.
+- fn `hairShellGeo(S: HairGpu['shell']): THREE.BufferGeometry` figure/hair.ts:241 — The crown mesh of a GPU shell (head space): rows from the top ring down to the hem, then an inner hem ring th…
+- fn `hairTuftGeo(t: Tuft, segs = 14): THREE.BufferGeometry` figure/hair.ts:293 — One tuft: a hex lens section (a ridge on its outer face) swept along a Catmull-Rom spline from root to tip, `…
+- fn `hairTuftsGeo(tufts: readonly Tuft[]): THREE.BufferGeometry` figure/hair.ts:341 — The tufts of a list (bangs, locks) as one mesh (head space).
+- fn `hairClipGeo(C: NonNullable<HairGpu['clip']>): THREE.BufferGeometry` figure/hair.ts:346 — The accessory of a GPU hair: its outline extruded and bevelled, centred, turned, placed (head space).
+- fn `hairMat(L: HairLook): THREE.ShaderMaterial` figure/hair.ts:370 — The cel shader of the hair (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it in a figu…
+- fn `hairClipMat(L: ClipLook): THREE.ShaderMaterial` figure/hair.ts:430 — The cel shader of an accessory (see `hairMat`).
+- fn `bladeIndex(n: number, sub: number): number[]` figure/hair.ts:460 — The blade of an ahoge (n points, odd: one side up to the tip, the other back) smoothed with `sub` points a se…
+- fn `putAhoge(s: Surf, A: AhogeDef, outlinePts: readonly Q[], G: number, z: number, fill: RGB, ink: RGB)` figure/hair.ts:472 — The ahoge of a state on `s` (`bladeIndex(outline length, A.gpu.sub)`, a flat tint): its smoothed outline, the…
+- fn `hairPart<P extends FigurePose & HairParams>(def: HairDef, o: { when?: (p: P) => boolean; swap?: boolean } = {}): Part<P, HairPartState | null>` figure/hair.ts:515 — The hair of `def` as a part of a character (`figure/part`), for the poses of `when` (default all).
+- types: `Hem` :39, `AhogeDef` :65, `ShellRing` :79, `Tuft` :83, `HairLook` :88, `ClipLook` :107, `HairGpu` :110, `HairDef` :141, `HairSwap` :151, `HairParams` :154, `HairState` :177, `HairPartState` :483
 
 ## @pve/engine/figure/hand
 
-The hand of a figure: one skeleton, a solve on the body, a Canvas2D painter, a GPU painter and a part. The numbers of one hand (its size, its fingers, its palm, the sleeve round the forearm, its look) are a `HandDef`. The engine has no cha…
+The hand of a figure: one skeleton, a solve on the body, a GPU painter and a part. The numbers of one hand (its size, its fingers, its palm, the sleeve round the forearm, its look) are a `HandDef`. The engine has no character's hand: a cha…
 
-- fn `sampleFingerChain(pts: readonly [V3, V3, V3, V3], r: readonly [number, number, number, number], t: number): { p: V3; rad: number }` figure/hand.ts:95 — A point of a smooth C1 rounded spline through the 4 finger joints `[p0, p1, p2, p3]` at t (0..1), and its rad…
-- fn `fingerJoints(def: HandDef, i: number, pose: HandPose, curlIn?: number): [V3, V3, V3, V3]` figure/hand.ts:121 — The 4 joints `[base, PIP, DIP, tip]` of finger `i` of `def` with curl `curl` (default: the pose's own) and it…
-- fn `ballCount(def: HandDef)` figure/hand.ts:179 — The spheres of a hand of `def`: the palm, then each finger (thumb first).
-- fn `handBalls(def: HandDef, pose: HandPose, s: -1 | 1, out: Float64Array = new Float64Array(ballCount(def) * 4)): Float64Array` figure/hand.ts:201 — The spheres that fill a hand of `pose` on side `s` (hand space; x, y, z, r each, `ballCount` of them).
-- fn `placeBalls(F: Xf, k: number, loc: Float64Array, out: Float64Array, from = 0, to = loc.length / 4)` figure/hand.ts:210 — Spheres `from..to` of `loc` (hand space) through frame F at scale k into `out` (figure space).
-- fn `wristTurn(pose: HandPose, side: number): number[]` figure/hand.ts:225 — The wrist turn of a pose as a matrix (row-major): the turn `poseHand` gives the hand's wrist group (three.js …
-- fn `bendAxis(S: V3, E: V3, W: V3): V3` figure/hand.ts:256 — The bend axis of an arm S-E-W (`ArmIn.bend`): the normal of its plane, (W - S) × (E - S).
-- fn `solveHandRig(def: HandDef, a: ArmIn, vols: readonly Vol[]): HandOut` figure/hand.ts:325 — Put a hand of `def` on the body or keep it off.
-- fn `handArm(s: -1 | 1, p: HandParams): HandArm` figure/hand.ts:476 — The `arm` hook of `figure/body`: the hand fields of a pose for side s.
-- fn `handContact(b: Bones, p: FigurePose, l: Limb, s: -1 | 1, inward: V3, vols: readonly Vol[], C: HandContacts): { touch?: HandTouch }` figure/hand.ts:507 — The contact of an arm (`solveHandRig`): a hand held to the head (`handsTo`) lies on its contact (`ears`, `fac…
-- fn `settleHands<P extends FigurePose & HandParams>(h: HandsSpec<P>)` figure/hand.ts:548 — The `hands` hook of `figure/body`: each hand on the body (`solveHandRig`, `handContact`).
-- fn `paintHand2d(c: CanvasRenderingContext2D, k: Ink, def: HandDef, s: -1 | 1, E: V3, W: V3, frontHint: V3, kind: HandShape, wrist = 0)` figure/hand.ts:580 — The flat hand of `def` at wrist `W` (forearm `E -> W`), side `s`, shape `kind`, wrist flex `wrist`: one outli…
-- fn `makeHand(def: HandDef, side: -1 | 1, poseIn: HandPreset | HandPose = 'open', scale = def.scale, frame?: Xf, flipCull = false): THREE.Group` figure/hand.ts:917 — One hand of `def` (`side` -1 the model's right, +1 its left) as cel-shaded meshes with an ink hull, in wrist …
-- fn `poseHand(root: THREE.Group, side: -1 | 1, pose: HandPose, scale: number, frame: Xf, ink?: number)` figure/hand.ts:961 — Place a hand of `makeHand` again without a new build: its wrist turn (`pose.pitch`, `roll`, `yaw`), its scale…
-- fn `handKey(s: number, h: HandPose)` figure/hand.ts:978 — A hand's shape on side s, rounded to steps of 0.05 (a blend of shapes takes few builds): the key of its build.
-- class `class HandMeshes` figure/hand.ts:986 — The GPU hands of one figure instance on the figure layer: each shape (`handKey`) built once (`makeHand`, its …
+- fn `sampleFingerChain(pts: readonly [V3, V3, V3, V3], r: readonly [number, number, number, number], t: number): { p: V3; rad: number }` figure/hand.ts:88 — A point of a smooth C1 rounded spline through the 4 finger joints `[p0, p1, p2, p3]` at t (0..1), and its rad…
+- fn `fingerJoints(def: HandDef, i: number, pose: HandPose, curlIn?: number): [V3, V3, V3, V3]` figure/hand.ts:114 — The 4 joints `[base, PIP, DIP, tip]` of finger `i` of `def` with curl `curl` (default: the pose's own) and it…
+- fn `ballCount(def: HandDef)` figure/hand.ts:172 — The spheres of a hand of `def`: the palm, then each finger (thumb first).
+- fn `handBalls(def: HandDef, pose: HandPose, s: -1 | 1, out: Float64Array = new Float64Array(ballCount(def) * 4)): Float64Array` figure/hand.ts:194 — The spheres that fill a hand of `pose` on side `s` (hand space; x, y, z, r each, `ballCount` of them).
+- fn `placeBalls(F: Xf, k: number, loc: Float64Array, out: Float64Array, from = 0, to = loc.length / 4)` figure/hand.ts:203 — Spheres `from..to` of `loc` (hand space) through frame F at scale k into `out` (figure space).
+- fn `wristTurn(pose: HandPose, side: number): number[]` figure/hand.ts:218 — The wrist turn of a pose as a matrix (row-major): the turn `poseHand` gives the hand's wrist group (three.js …
+- fn `bendAxis(S: V3, E: V3, W: V3): V3` figure/hand.ts:249 — The bend axis of an arm S-E-W (`ArmIn.bend`): the normal of its plane, (W - S) × (E - S).
+- fn `solveHandRig(def: HandDef, a: ArmIn, vols: readonly Vol[]): HandOut` figure/hand.ts:318 — Put a hand of `def` on the body or keep it off.
+- fn `handArm(s: -1 | 1, p: HandParams): HandArm` figure/hand.ts:469 — The `arm` hook of `figure/body`: the hand fields of a pose for side s.
+- fn `handContact(b: Bones, p: FigurePose, l: Limb, s: -1 | 1, inward: V3, vols: readonly Vol[], C: HandContacts): { touch?: HandTouch }` figure/hand.ts:500 — The contact of an arm (`solveHandRig`): a hand held to the head (`handsTo`) lies on its contact (`ears`, `fac…
+- fn `settleHands<P extends FigurePose & HandParams>(h: HandsSpec<P>)` figure/hand.ts:541 — The `hands` hook of `figure/body`: each hand on the body (`solveHandRig`, `handContact`).
+- fn `makeHand(def: HandDef, side: -1 | 1, poseIn: HandPreset | HandPose = 'open', scale = def.scale, frame?: Xf, flipCull = false): THREE.Group` figure/hand.ts:835 — One hand of `def` (`side` -1 the model's right, +1 its left) as cel-shaded meshes with an ink hull, in wrist …
+- fn `poseHand(root: THREE.Group, side: -1 | 1, pose: HandPose, scale: number, frame: Xf, ink?: number)` figure/hand.ts:879 — Place a hand of `makeHand` again without a new build: its wrist turn (`pose.pitch`, `roll`, `yaw`), its scale…
+- fn `handKey(s: number, h: HandPose)` figure/hand.ts:896 — A hand's shape on side s, rounded to steps of 0.05 (a blend of shapes takes few builds): the key of its build.
+- class `class HandMeshes` figure/hand.ts:904 — The GPU hands of one figure instance on the figure layer: each shape (`handKey`) built once (`makeHand`, its …
   - hide(), place()
-- fn `handPart<P extends FigurePose & HandParams>(def: HandDef, o: HandPartOpts<P> = {}): Part<P, HandState[]>` figure/hand.ts:1051 — The hands of `def` as a part (`figure/part`), on the arms of the rig.
-- fn `plainHand(scale: number, look: HandLook, fore: readonly (readonly [number, number])[], line = 1.55): HandDef` figure/hand.ts:1107 — The mannequin's hand (and any figure's that has none of its own): the engine's palm with five plain fingers, …
-- types: `FingerDef` :48, `HandLook` :60, `HandDef` :70, `HandTouch` :242, `ArmIn` :249, `HandOut` :263, `HandShape` :458, `HandParams` :461, `HandArm` :473, `HandContact` :483, `HipContact` :492, `HandContacts` :499, `HandsSpec` :526, `HandState` :1027, `HandPartOpts` :1038
+- fn `handPart<P extends FigurePose & HandParams>(def: HandDef, o: HandPartOpts<P> = {}): Part<P, HandState[]>` figure/hand.ts:957 — The hands of `def` as a part (`figure/part`), on the arms of the rig.
+- fn `plainHand(scale: number, look: HandLook, fore: readonly (readonly [number, number])[], line = 1.55): HandDef` figure/hand.ts:993 — The mannequin's hand (and any figure's that has none of its own): the engine's palm with five plain fingers, …
+- types: `FingerDef` :44, `HandLook` :56, `HandDef` :66, `HandTouch` :235, `ArmIn` :242, `HandOut` :256, `HandShape` :451, `HandParams` :454, `HandArm` :466, `HandContact` :476, `HipContact` :485, `HandContacts` :492, `HandsSpec` :519, `HandState` :942, `HandPartOpts` :946
 
 ## @pve/engine/figure/head
 
-The head of a figure as data (`HeadDef`): the code is the same for every head. Head space is the rest space of the head bone of `figure/body` (y down, +z the front, +x the figure's left). flat Canvas2D: the face surface (a lathe), the face…
+The head of a figure as data (`HeadDef`): the code is the same for every head. Head space is the rest space of the head bone of `figure/body` (y down, +z the front, +x the figure's left). gpu a sculpted head mesh: rings (`HeadRing`) with s…
 
-- fn `headRingAt(rings: readonly HeadRing[], y: number): { rx: number; rz: number; z0: number }` figure/head.ts:157 — The ring of a head (or a hair shell) at height y: the rings interpolated, held at the ends.
-- fn `sculptSurface(G: HeadGpu): SculptSurface` figure/head.ts:177 — The surface of a sculpted head (made once per definition).
-- fn `latheSurface(L: Lathe): HeadSurface` figure/head.ts:235 — The surface of a plain lathe head (a point raised along the ring, no profile morph).
-- fn `headGeo(of: object, key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry` figure/head.ts:245 — The geometry `key` of the data `of`, made by `make` the first time.
-- fn `extrudeGeo(e: HeadExtrude, side: -1 | 1 = 1): THREE.BufferGeometry` figure/head.ts:316 — An extruded outline (an ear, a drop): centred, mirrored for side -1, turned, placed at x `side` times its x.
-- fn `surfacePatch(S: HeadSurface, phi0: number, phi1: number, y0: number, y1: number, lift: number, cols = 14, rows = 12, uFlip = false): THREE.BufferGeom…` figure/head.ts:335 — A patch of a head surface from (phi0, y0) to (phi1, y1), `lift` off it, `cols` x `rows` cells: position, uv (…
-- fn `tiltedPatch(S: HeadSurface, at: readonly [number, number], turn: number, half: readonly [number, number], k: number, lift: number, cols: number, rows…` figure/head.ts:341 — A patch of a head surface round (phi, y) = `at`: half sizes `half` (phi, y) in a tangent plane where phi coun…
-- fn `v3(v: readonly number[])` figure/head.ts:386 — A GLSL vec3 of three numbers (one when they are equal).
-- fn `skinMat(G: HeadGpu, marks: SkinMarks = {}): THREE.ShaderMaterial` figure/head.ts:404 — The skin shader of a sculpted head (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it i…
-- fn `earMat(L: HeadGpu['ears']['look']): THREE.ShaderMaterial` figure/head.ts:492 — The cel shader of the ears.
-- fn `attachSmoothHullNormals(geo: THREE.BufferGeometry): void` figure/head.ts:523 — Smooth outward normals (`aHullN`) averaged over the vertices that share a place (uv seams, tips, the chin pol…
-- fn `hullMat(w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] }): THREE.ShaderMaterial` figure/head.ts:553 — The ink hull material of a head piece (along `aHullN`, `w` units).
-- fn `inkHull(mesh: THREE.Mesh, w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] })` figure/head.ts:584 — Add the ink hull of `mesh` (a child named `<name>_hull`, `w` units; none at 0).
-- fn `addHead(def: HeadDef, root: THREE.Group, ow: number, marks: SkinMarks = {}): HeadMeshes` figure/head.ts:600 — Add the sculpted head of `def` to `root` (head space): the skull with its skin shader (the face's skin marks)…
-- fn `headHull(def: HeadDef, build: () => THREE.Object3D): PolarHull` figure/head.ts:621 — The head of a figure as a polar hull in head space (`figure/volumes`): measured once per head definition from…
-- fn `faceUV(F: HeadFlat, n = F.patch.n): UV[]` figure/head.ts:639 — The face patch of a Canvas2D head as UV for `Lathe.patch` (corners marked): the top edge under the hair, the …
-- fn `faceOutline(F: HeadFlat, H: Xf): Pts[]` figure/head.ts:650 — The outline of the face on head transform H (`Lathe.patch`: one or two polygons, none when it faces away).
-- fn `paintHead2d(c: CanvasRenderingContext2D, k: Ink, F: HeadFlat, H: Xf): Pts[]` figure/head.ts:654 — Paint the face of a Canvas2D head (its fill, its shades) on head transform H; gives the face's outline (the f…
-- fn `paintNeck2d(c: CanvasRenderingContext2D, k: Ink, N: NeckDef, X: Xf)` figure/head.ts:664 — Paint the neck on its bone X (Canvas2D): the band, the shade under the chin.
-- fn `paintNose2d(c: CanvasRenderingContext2D, k: Ink, N: NoseFlat, L: Lathe, H: Xf)` figure/head.ts:685 — Paint the nose on the face lathe L at head transform H.
-- fn `headPart<P extends FigurePose>(def: HeadDef, o: HeadPartOpts<P> = {}): Part<P, HeadPartState | null>` figure/head.ts:749 — The head `def` as a part (`figure/part`): the neck (debug tag `neck`, layer 2) and the head (tag `head`, laye…
-- types: `HeadRing` :34, `HeadFall` :38, `HeadTerm` :42, `HeadNose` :47, `HeadPath` :52, `HeadExtrude` :55, `HeadSkin` :67, `HeadGpu` :79, `HeadFlat` :108, `NeckDef` :117, `HeadDef` :127, `HeadSurface` :140, `SculptSurface` :172, `SkinMarks` :389, `HeadMeshes` :593, `NoseFlat` :674, `HeadPartOpts` :727, `HeadPartState` :735
+- fn `headRingAt(rings: readonly HeadRing[], y: number): { rx: number; rz: number; z0: number }` figure/head.ts:139 — The ring of a head (or a hair shell) at height y: the rings interpolated, held at the ends.
+- fn `sculptSurface(G: HeadGpu): SculptSurface` figure/head.ts:159 — The surface of a sculpted head (made once per definition).
+- fn `latheSurface(L: Lathe): HeadSurface` figure/head.ts:217 — The surface of a plain lathe head (a point raised along the ring, no profile morph).
+- fn `headGeo(of: object, key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry` figure/head.ts:227 — The geometry `key` of the data `of`, made by `make` the first time.
+- fn `extrudeGeo(e: HeadExtrude, side: -1 | 1 = 1): THREE.BufferGeometry` figure/head.ts:298 — An extruded outline (an ear, a drop): centred, mirrored for side -1, turned, placed at x `side` times its x.
+- fn `surfacePatch(S: HeadSurface, phi0: number, phi1: number, y0: number, y1: number, lift: number, cols = 14, rows = 12, uFlip = false): THREE.BufferGeom…` figure/head.ts:317 — A patch of a head surface from (phi0, y0) to (phi1, y1), `lift` off it, `cols` x `rows` cells: position, uv (…
+- fn `tiltedPatch(S: HeadSurface, at: readonly [number, number], turn: number, half: readonly [number, number], k: number, lift: number, cols: number, rows…` figure/head.ts:323 — A patch of a head surface round (phi, y) = `at`: half sizes `half` (phi, y) in a tangent plane where phi coun…
+- fn `v3(v: readonly number[])` figure/head.ts:368 — A GLSL vec3 of three numbers (one when they are equal).
+- fn `skinMat(G: HeadGpu, marks: SkinMarks = {}): THREE.ShaderMaterial` figure/head.ts:386 — The skin shader of a sculpted head (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it i…
+- fn `earMat(L: HeadGpu['ears']['look']): THREE.ShaderMaterial` figure/head.ts:474 — The cel shader of the ears.
+- fn `attachSmoothHullNormals(geo: THREE.BufferGeometry): void` figure/head.ts:505 — Smooth outward normals (`aHullN`) averaged over the vertices that share a place (uv seams, tips, the chin pol…
+- fn `hullMat(w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] }): THREE.ShaderMaterial` figure/head.ts:535 — The ink hull material of a head piece (along `aHullN`, `w` units).
+- fn `inkHull(mesh: THREE.Mesh, w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] })` figure/head.ts:566 — Add the ink hull of `mesh` (a child named `<name>_hull`, `w` units; none at 0).
+- fn `addHead(def: HeadDef, root: THREE.Group, ow: number, marks: SkinMarks = {}): HeadMeshes` figure/head.ts:582 — Add the sculpted head of `def` to `root` (head space): the skull with its skin shader (the face's skin marks)…
+- fn `headHull(def: HeadDef, build: () => THREE.Object3D): PolarHull` figure/head.ts:603 — The head of a figure as a polar hull in head space (`figure/volumes`): measured once per head definition from…
+- fn `headPart<P extends FigurePose>(def: HeadDef, o: HeadPartOpts<P> = {}): Part<P, HeadPartState | null>` figure/head.ts:660 — The head `def` as a part (`figure/part`): the neck (debug tag `neck`, layer 2) and the head (tag `head`, laye…
+- types: `HeadRing` :28, `HeadFall` :32, `HeadTerm` :36, `HeadNose` :41, `HeadPath` :46, `HeadExtrude` :49, `HeadSkin` :61, `HeadGpu` :73, `NeckDef` :101, `HeadDef` :110, `HeadSurface` :122, `SculptSurface` :154, `SkinMarks` :371, `HeadMeshes` :575, `HeadPartOpts` :640, `HeadPartState` :646
 
 ## @pve/engine/figure/hexapod
 
@@ -551,38 +531,35 @@ A figure surface (`FigureSurface` of `figure/show`) of a Canvas2D layer with GPU
 
 ## @pve/engine/figure/legwear
 
-What a figure wears on its legs: stockings, socks, bands and the bare skin, as data (`LegwearDef`: the leg's shape and the look of each leg) and the code that is the same for every leg: 2D `paintLeg2d` paints a leg (thigh, knee and shin in…
+What a figure wears on its legs: stockings, socks, bands and the bare skin, as data (`LegwearDef`: the leg's shape and the look of each leg) and the code that is the same for every leg: look a cover from a height down to the ankle (a thigh…
 
-- const `LEGWEAR_PART = { thigh, shin }` figure/legwear.ts:57 — The capsule part ids of the legs: [right, left].
-- fn `paintLegwear2d(c: CanvasRenderingContext2D, k: Ink, def: LegwearDef, s: number, H: V3, K: V3, A: V3)` figure/legwear.ts:88 — The legwear of leg s (H the hip, K the knee, A the ankle) on Canvas2D, clipped to the leg's outline.
-- fn `paintLegShape2d(c: CanvasRenderingContext2D, k: Ink, def: LegwearDef, H: V3, K: V3, A: V3)` figure/legwear.ts:143 — The bare leg on Canvas2D: its outline (twice the line width, then the fill of the skin).
-- fn `paintLeg2d(c: CanvasRenderingContext2D, k: Ink, def: LegwearDef, s: number, H: V3, K: V3, A: V3)` figure/legwear.ts:153 — A leg on Canvas2D: its outline (`paintLegShape2d`) and its legwear (`paintLegwear2d`).
-- fn `legwearFrag(st: FigureStyle, def: LegwearDef): string` figure/legwear.ts:192 — The capsule parts of the legs (`capsuleFrag`'s `parts`): ids `LEGWEAR_PART`.
-- fn `legwearCaps(def: LegwearDef, s: number, H: V3, K: V3, A: V3, ankle: V3, host: LegCapHost)` figure/legwear.ts:213 — The capsules of leg s on the GPU: the thigh H..K, the shin K..A (A: the end of the GPU shin), the knee cap fr…
-- fn `legwearPart<P extends FigurePose>(def: LegwearDef, style: FigureStyle, o: LegwearPartOpts<P> = {}): Part<P, LegwearState[]>` figure/legwear.ts:253 — The legs of `def` as a part (`figure/part`): it draws the legs (thigh, knee, shin) with what they wear, in pl…
-- types: `LegShape` :24, `LegInk` :32, `LegLook` :35, `LegwearDef` :48, `LegCapHost` :204, `LegwearState` :234, `LegwearPartOpts` :240
+- const `LEGWEAR_PART = { thigh, shin }` figure/legwear.ts:54 — The capsule part ids of the legs: [right, left].
+- fn `legwearFrag(st: FigureStyle, def: LegwearDef): string` figure/legwear.ts:97 — The capsule parts of the legs (`capsuleFrag`'s `parts`): ids `LEGWEAR_PART`.
+- fn `legwearCaps(def: LegwearDef, s: number, H: V3, K: V3, A: V3, ankle: V3, host: LegCapHost)` figure/legwear.ts:118 — The capsules of leg s on the GPU: the thigh H..K, the shin K..A (A: the end of the GPU shin), the knee cap fr…
+- fn `legwearPart<P extends FigurePose>(def: LegwearDef, style: FigureStyle, o: LegwearPartOpts<P> = {}): Part<P, LegwearState[]>` figure/legwear.ts:153 — The legs of `def` as a part (`figure/part`): it draws the legs (thigh, knee, shin) with what they wear, in pl…
+- types: `LegShape` :21, `LegInk` :29, `LegLook` :32, `LegwearDef` :45, `LegCapHost` :109, `LegwearState` :139, `LegwearPartOpts` :143
 
 ## @pve/engine/figure/mannequin
 
 The mannequin: a plain figure of the engine, built from the parts of `figure/part` on the body of `figure/body`. It shows that a body is code plus numbers: a build (`MannequinBuild`: the height, the head, the neck, the shoulders, the hips,…
 
-- const `NEUTRAL_BUILD: MannequinBuild` figure/mannequin.ts:69 — A plain adult body about 7.7 heads tall.
-- const `TALL_BUILD: MannequinBuild` figure/mannequin.ts:71 — A tall adult: long legs, broad shoulders, a smaller head for its height.
-- const `CHIBI_BUILD: MannequinBuild` figure/mannequin.ts:73 — A chibi: a big head (2.6 heads tall), a short neck, short thick limbs.
-- const `MANNEQUIN_BUILDS = { neutral, tall, chibi }` figure/mannequin.ts:75
-- fn `mannequinProportions(b: MannequinBuild): Proportions` figure/mannequin.ts:86 — The proportions (`figure/proportions`) of a build.
-- const `MANNEQUIN_PROPORTIONS: Proportions` figure/mannequin.ts:117 — The proportions of the neutral build.
-- const `MANNEQUIN_STYLE = new FigureStyle({ ink: '#16181c', paper: '#f4f1ea', accent: '#d8343c', …` figure/mannequin.ts:120 — The style of the mannequin: a dark ink, a warm paper, a red accent, plain greys.
-- const `MANNEQUIN_ACTS: readonly MannequinAct[]` figure/mannequin.ts:146
-- fn `mannequinAct(b: MannequinBuild, name: MannequinAct, t: number): FigurePose` figure/mannequin.ts:181 — The body fields of an act at time t for a body of build b.
-- fn `mannequinOf(b: MannequinBuild, style: FigureStyle = MANNEQUIN_STYLE, hairdo: MannequinHairdo = 'none'): Character<MannequinPose>` figure/mannequin.ts:697 — The mannequin character of a build, with its hair (`hairdo`; the hair's springs and head cards only with hair…
-- fn `mannequinPose(p: MannequinPose): MannequinPose` figure/mannequin.ts:724 — A pose with its act resolved for its build: the act's fields, then the pose's own over them.
-- fn `solveMannequin(p: MannequinPose, t = 0, motion?: FigureMotion<MannequinPose>): { ch: Character<MannequinPose>; S: CharacterSolve<MannequinPose, objec…` figure/mannequin.ts:731 — The solve of a mannequin pose (`Character.solve`), its act resolved.
-- fn `drawMannequin(c: CanvasRenderingContext2D, x: number, y: number, scale: number, p: MannequinPose, motion?: FigureMotion<MannequinPose>, renderer: Man…` figure/mannequin.ts:757 — Draw the mannequin with its feet at (x, y), `scale` px per unit.
-- fn `mannequinRig(ctx: SceneCtx): RigFigure<MannequinPose>` figure/mannequin.ts:832 — The mannequin as a `RigFigure` of `pve rig`: the acts as poses (`--set build=` for another body), the acts in…
-- const `mannequinBoard = rigBoard(mannequinRig)` figure/mannequin.ts:863 — The board of the mannequin for `pve rig` (a project module default-exports it: `pve rig --rig <file>`).
-- const `MANNEQUIN_MOCAP: MocapRig<MannequinPose>` figure/mannequin.ts:869 — The neutral mannequin as a target of `pve track` (`figure/mocap`): the retarget on its proportions, with the …
-- types: `MannequinBuild` :51, `MannequinBuildName` :76, `MannequinAct` :145, `MannequinPose` :154, `MannequinHairdo` :169, `MannequinRenderer` :737
+- const `NEUTRAL_BUILD: MannequinBuild` figure/mannequin.ts:72 — A plain adult body about 7.7 heads tall.
+- const `TALL_BUILD: MannequinBuild` figure/mannequin.ts:74 — A tall adult: long legs, broad shoulders, a smaller head for its height.
+- const `CHIBI_BUILD: MannequinBuild` figure/mannequin.ts:76 — A chibi: a big head (2.6 heads tall), a short neck, short thick limbs.
+- const `MANNEQUIN_BUILDS = { neutral, tall, chibi }` figure/mannequin.ts:78
+- fn `mannequinProportions(b: MannequinBuild): Proportions` figure/mannequin.ts:89 — The proportions (`figure/proportions`) of a build.
+- const `MANNEQUIN_PROPORTIONS: Proportions` figure/mannequin.ts:120 — The proportions of the neutral build.
+- const `MANNEQUIN_STYLE = new FigureStyle({ ink: '#16181c', paper: '#f4f1ea', accent: '#d8343c', …` figure/mannequin.ts:123 — The style of the mannequin: a dark ink, a warm paper, a red accent, plain greys.
+- const `MANNEQUIN_ACTS: readonly MannequinAct[]` figure/mannequin.ts:149
+- fn `mannequinAct(b: MannequinBuild, name: MannequinAct, t: number): FigurePose` figure/mannequin.ts:184 — The body fields of an act at time t for a body of build b.
+- fn `mannequinOf(b: MannequinBuild, style: FigureStyle = MANNEQUIN_STYLE, hairdo: MannequinHairdo = 'none'): Character<MannequinPose>` figure/mannequin.ts:610 — The mannequin character of a build, with its hair (`hairdo`; the hair's springs and head cards only with hair…
+- fn `mannequinPose(p: MannequinPose): MannequinPose` figure/mannequin.ts:637 — A pose with its act resolved for its build: the act's fields, then the pose's own over them.
+- fn `solveMannequin(p: MannequinPose, t = 0, motion?: FigureMotion<MannequinPose>): { ch: Character<MannequinPose>; S: CharacterSolve<MannequinPose, objec…` figure/mannequin.ts:644 — The solve of a mannequin pose (`Character.solve`), its act resolved.
+- fn `drawMannequin(c: CanvasRenderingContext2D, x: number, y: number, scale: number, p: MannequinPose, motion?: FigureMotion<MannequinPose>, renderer: Man…` figure/mannequin.ts:673 — Draw the mannequin with its feet at (x, y), `scale` px per unit.
+- fn `mannequinRig(ctx: SceneCtx): RigFigure<MannequinPose>` figure/mannequin.ts:752 — The mannequin as a `RigFigure` of `pve rig`: the acts as poses (`--set build=` for another body), the acts in…
+- const `mannequinBoard = rigBoard(mannequinRig)` figure/mannequin.ts:783 — The board of the mannequin for `pve rig` (a project module default-exports it: `pve rig --rig <file>`).
+- const `MANNEQUIN_MOCAP: MocapRig<MannequinPose>` figure/mannequin.ts:789 — The neutral mannequin as a target of `pve track` (`figure/mocap`): the retarget on its proportions, with the …
+- types: `MannequinBuild` :54, `MannequinBuildName` :79, `MannequinAct` :148, `MannequinPose` :157, `MannequinHairdo` :172, `MannequinRenderer` :651
 
 ## @pve/engine/figure/mocap
 
@@ -607,6 +584,14 @@ Motion capture tracks (`pve track`): a scene plays a baked track of a performer'
 - const `MOCAP_PART_FIELDS: readonly MocapField[]` figure/mocap.ts:672 — The face and hand fields of `mocapParts`, for a figure with the face of `figure/face` and the hands of `figur…
 - fn `mocapParts(rec: MocapRecord): { eyeOpenR: number; eyeOpenL: number; look?: [number, number]; browLift: number; browTilt: number; mouthShape: MouthSha…` figure/mocap.ts:687 — The face (`figure/face`: eyes, the gaze when the record has it, brows, a continuous mouth) and the hands (`fi…
 - types: `MocapFaceField` :25, `MocapFace` :29, `TrackChannel` :32, `TrackHeader` :49, `MocapField` :148, `TrackContacts` :152, `MocapRig` :156, `GapFade` :205, `MocapData` :244, `MocapSample` :256, `FramePair` :259, `Bone2D` :407, `MocapBone` :410, `MocapRecord` :416, `PlantOptions` :544
+
+## @pve/engine/figure/oncanvas
+
+A GPU figure on any Canvas2D canvas. A `FigureLayer` (`figure/layer`) puts GPU figures between the cuts of its own canvas. For every other canvas (a page, a small picture, a drawing under a clip) `CanvasFigures.draw` renders the same figur…
+
+- fn `straighten(px: Uint8ClampedArray | Uint8Array)` figure/oncanvas.ts:43 — Premultiplied bytes to straight alpha, in place (`putImageData` takes straight alpha).
+- class `class CanvasFigures<P extends FigurePose, A extends object, K extends string>` figure/oncanvas.ts:52 — The GPU painter of a character for ordinary canvases (see the header).
+  - draw(), warm()
 
 ## @pve/engine/figure/paint2d
 
@@ -634,19 +619,15 @@ The Canvas2D kit of the figure painters: traced outlines filled and inked, lines
 
 The part contract of a figure: what a part (a garment, the hair, the face, the boots, the hands, or the plain body pieces of the mannequin) gives so that a character can be put together from a list of parts (`figure/character`). A part nev…
 
-- fn `channel<T>(name: string): Channel<T>` figure/part.ts:51 — A channel of values of type T.
-- class `class Channels` figure/part.ts:54 — The values of one set of channels.
+- fn `channel<T>(name: string): Channel<T>` figure/part.ts:50 — A channel of values of type T.
+- class `class Channels` figure/part.ts:53 — The values of one set of channels.
   - put()
-- const `FACE_OUTLINE = channel<readonly Pts[]>('faceOutline')` figure/part.ts:66 — Paint: the outline of the face on Canvas2D (the head gives it; the hair clips a lock that turns away out of i…
-- const `TOP_OUTLINE = channel<readonly Pts[]>('topOutline')` figure/part.ts:69 — Paint: the outline of the top on Canvas2D (a top with `TopFlat.outline` gives it; the front pass of the garme…
-- const `CLOTH = channel<{ X: Xf; meshes: Readonly<Record<string, ClothMesh>> }>('cloth')` figure/part.ts:71 — Solve: the solved cloth (the garments give it; a top that drapes its hem as a `mesh` garment reads its mesh).
-- const `ARM_HAND = channel<readonly { front: boolean; k: number }[]>('armHand')` figure/part.ts:74 — Solve: how each arm's hand draws with its sleeve (the sleeves give it, the hands read it): over the sleeve or…
-- const `HEAD_MESHES = channel<HeadMeshesGL>('headMeshes')` figure/part.ts:77 — GPU instance: the head's group in head space, its skin material and its ink (the head gives it; the face and …
-- const `HEAD_DEPTH = channel<{ near: number; far: number }>('headDepth')` figure/part.ts:80 — GPU draw: the nearest and the farthest depth of the head's meshes (the head gives it; the hair keeps its dril…
-- const `HAIR_DEPTH = channel<{ front: number; back: number }>('hairDepth')` figure/part.ts:83 — GPU draw: the depth in front of all that draws over the head and the depth behind the body (the hair gives it…
-- fn `armPush(f: GpuFrame, layer: number, E: V3, W: V3): number` figure/part.ts:101 — How far an arm comes toward the camera on the GPU (the sleeves' and the hands' `push`): an arm on the top dra…
-- fn `sortCaps(a: V3, b: V3, ra: number, rb: number, n: number): SortPiece[]` figure/part.ts:107 — The capsule a..b (radius ra at a, rb at b) as `n` pieces for a depth-sorted pass (`PieceJoin.sort`).
-- types: `PartTag` :35, `Channel` :44, `HeadMeshesGL` :86, `FigureSolve` :120, `PieceJoin` :134, `PartPiece` :151, `Paint2D` :162, `GpuBuild` :168, `GpuFrame` :180, `PartGpu` :218, `Part` :225
+- const `CLOTH = channel<{ X: Xf; meshes: Readonly<Record<string, ClothMesh>> }>('cloth')` figure/part.ts:65 — Solve: the solved cloth (the garments give it; a top that drapes its hem as a `mesh` garment reads its mesh).
+- const `HEAD_MESHES = channel<HeadMeshesGL>('headMeshes')` figure/part.ts:68 — GPU instance: the head's group in head space, its skin material and its ink (the head gives it; the face and …
+- const `HEAD_DEPTH = channel<{ near: number; far: number }>('headDepth')` figure/part.ts:71 — GPU draw: the nearest and the farthest depth of the head's meshes (the head gives it; the hair keeps its dril…
+- const `HAIR_DEPTH = channel<{ front: number; back: number }>('hairDepth')` figure/part.ts:74 — GPU draw: the depth in front of all that draws over the head and the depth behind the body (the hair gives it…
+- fn `armPush(f: GpuFrame, layer: number, E: V3, W: V3): number` figure/part.ts:92 — How far an arm comes toward the camera on the GPU (the sleeves' and the hands' `push`): an arm on the top dra…
+- types: `PartTag` :34, `Channel` :43, `HeadMeshesGL` :77, `FigureSolve` :102, `PieceJoin` :116, `PartPiece` :133, `Paint2D` :144, `GpuBuild` :150, `GpuFrame` :162, `PartGpu` :200, `Part` :207
 
 ## @pve/engine/figure/proportions
 
@@ -669,20 +650,16 @@ The figure pass: a frame that shows the figures of the scenes alone, clean, on a
 
 ## @pve/engine/figure/sleeve
 
-The sleeves of a figure's top: a definition (`SleeveDef`: the sizes of the sleeve, the cuff and the armhole, and the look of each side, as data) and the code that is the same for every sleeve: 2D `paintSleeve2d` paints one arm's sleeve: on…
+The sleeves of a figure's top: a definition (`SleeveDef`: the sizes of the sleeve, the cuff and the armhole, and the look of each side, as data) and the code that is the same for every sleeve: GPU `makeSleeve`: a swept tube from the armhol…
 
-- fn `sleeveHand(def: SleeveDef, l: Limb): { front: boolean; k: number }` figure/sleeve.ts:157 — Whether the hand of arm `l` draws over its sleeve, and the depth scale of the wrist (the hand scales with it).
-- fn `paintSleeve2d(c: CanvasRenderingContext2D, ic: Ink, def: SleeveDef, s: -1 | 1, l: Limb, chest: Xf, T: Lathe, top: TopDef, frontHint: V3, layer: numbe…` figure/sleeve.ts:168 — The sleeve of arm `l` (side s) on Canvas2D, in figure space.
-- fn `paintArmhole2d(c: CanvasRenderingContext2D, ic: Ink, def: SleeveDef, chest: Xf, s: -1 | 1)` figure/sleeve.ts:346 — The armhole seam of a sleeve: a 3D ring round the shoulder joint, in the side plane of the chest, drawn as a …
-- fn `paintShoulder2d(c: CanvasRenderingContext2D, ic: Ink, def: SleeveDef, s: -1 | 1, l: Limb, chest: Xf)` figure/sleeve.ts:370 — The shoulder of an arm that draws under the trunk, merged into the top so that the top's outline does not cut…
-- fn `sleeveFrag(d: SleeveShader): string` figure/sleeve.ts:387 — The sleeve's cel shader: both sides in one (`uRight` 1 the right side).
-- fn `sleeveMat(d: SleeveShader, s: -1 | 1): THREE.ShaderMaterial` figure/sleeve.ts:458 — The sleeve material of side s.
-- fn `buildSleeveGeos(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): SleeveGeos` figure/sleeve.ts:525 — The geometry of a sleeve of side s (chest space): the tube welded to the armhole on the bodice (`outer`), the…
-- fn `makeSleeve(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): THREE.Group` figure/sleeve.ts:752 — One cel-shaded sleeve of side s (chest space): the tube, the inside of the cuff, the wrist.
-- fn `sleevePiece(def: SleeveDef, s: -1 | 1, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): THREE.Group` figure/sleeve.ts:767 — A sleeve of `def` for a figure layer: `makeSleeve` at the definition's rest arm, each mesh in the sheet mater…
-- fn `sleeveGeos(def: SleeveDef, g: THREE.Group, s: -1 | 1, S: V3, E: V3, W: V3)` figure/sleeve.ts:783 — Put the sleeve of S, E, W (chest space) into the meshes of a `sleevePiece` (the grids keep their size, so onl…
-- fn `sleevePart<P extends FigurePose>(def: SleeveDef, top: TopDef, o: SleevePartOpts<P> = {}): Part<P, SleeveState[]>` figure/sleeve.ts:820 — The sleeves of `def` as a part (`figure/part`) of a body with a trunk (`Proportions.trunk`), on the top `top`…
-- types: `SleeveInk` :35, `SleeveSide` :38, `SleeveFlat` :59, `SleeveShader` :104, `SleeveCrest` :123, `SleeveGpu` :129, `SleeveDef` :150, `SleeveGeos` :513, `SleeveState` :801, `SleevePartOpts` :807
+- fn `sleeveFrag(d: SleeveShader): string` figure/sleeve.ts:76 — The sleeve's cel shader: both sides in one (`uRight` 1 the right side).
+- fn `sleeveMat(d: SleeveShader, s: -1 | 1): THREE.ShaderMaterial` figure/sleeve.ts:147 — The sleeve material of side s.
+- fn `buildSleeveGeos(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): SleeveGeos` figure/sleeve.ts:214 — The geometry of a sleeve of side s (chest space): the tube welded to the armhole on the bodice (`outer`), the…
+- fn `makeSleeve(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): THREE.Group` figure/sleeve.ts:441 — One cel-shaded sleeve of side s (chest space): the tube, the inside of the cuff, the wrist.
+- fn `sleevePiece(def: SleeveDef, s: -1 | 1, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): THREE.Group` figure/sleeve.ts:456 — A sleeve of `def` for a figure layer: `makeSleeve` at the definition's rest arm, each mesh in the sheet mater…
+- fn `sleeveGeos(def: SleeveDef, g: THREE.Group, s: -1 | 1, S: V3, E: V3, W: V3)` figure/sleeve.ts:472 — Put the sleeve of S, E, W (chest space) into the meshes of a `sleevePiece` (the grids keep their size, so onl…
+- fn `sleevePart<P extends FigurePose>(def: SleeveDef, o: SleevePartOpts<P> = {}): Part<P, SleeveState[]>` figure/sleeve.ts:503 — The sleeves of `def` as a part (`figure/part`) : `sleevePiece` and `sleeveGeos`, the ink hull 2 lines wide.
+- types: `SleeveShader` :25, `SleeveCrest` :44, `SleeveGpu` :50, `SleeveDef` :71, `SleeveGeos` :202, `SleeveState` :490, `SleevePartOpts` :494
 
 ## @pve/engine/figure/stairs
 
@@ -707,28 +684,24 @@ The stride clock of a figure that runs to a grid (`figure/gait.ts`): its gait ph
 
 The style of a figure: the inks, the greys, the line widths and the halftone that its painters use, on Canvas2D and on the GPU. A project makes one style from its own palette (`new FigureStyle`) and passes it to the painters through the in…
 
-- fn `cssBytes(s: string): RGB` figure/style.ts:49 — A CSS colour (`#rrggbb` or `rgb(r, g, b)`) as bytes 0..1.
-- class `class FigureStyle` figure/style.ts:58 — A style for the figure painters.
+- fn `cssBytes(s: string): RGB` figure/style.ts:50 — A CSS colour (`#rrggbb` or `rgb(r, g, b)`) as bytes 0..1.
+- class `class FigureStyle` figure/style.ts:59 — A style for the figure painters.
   - ink, paper, accent, tone, lw, lt, stitch, halftone, bytes, glsl, grey(), dotLevel(), dots(), hardDots()
-  - GLSL: `bool dotAt(vec2 px)` :90, `vec3 shade(vec3 c, float lv)` :94
-- types: `RGB` :11, `Halftone` :14, `StyleSpec` :28
+  - GLSL: `bool dotAt(vec2 px)` :91, `vec3 shade(vec3 c, float lv)` :95
+- types: `RGB` :12, `Halftone` :15, `StyleSpec` :29
 
 ## @pve/engine/figure/top
 
 The top of a figure: a jacket, a shirt or a bodice as a shell over the trunk of the body (`Body.trunkOf`: the trunk lathe of the proportions, skinned to the chest and the pelvis), with a stand collar. A definition (`TopDef`) holds the desi…
 
-- fn `topPanel(def: TopDef, T: Lathe): UV[] | null` figure/top.ts:214 — The panel of a top as surface points of the shell `T` (see `TopFlat.panel`).
-- fn `topPanelUV(def: TopDef, T: Lathe, X: Xf, s: -1 | 1): UV[]` figure/top.ts:224 — The outline of the side `s` of the top on the shell `T` (chest transform X): its panel on the panel's side, e…
-- fn `paintTop2d(c: CanvasRenderingContext2D, k: Ink, def: TopDef, T: SkinnedLathe, X: Xf)` figure/top.ts:233 — Paint the top `def` on the shell `T` (`Body.trunkOf`) with the chest transform X: the base, the panel, their …
-- fn `paintCollar2d(c: CanvasRenderingContext2D, k: Ink, def: TopDef, X: Xf)` figure/top.ts:271 — Paint the stand collar of `def` on the chest transform X: the ring, the rim line, the panel and its shades, t…
-- fn `topFrag(d: TopShader): string` figure/top.ts:349 — The fragment shader of the top (`uMode` 0 the bodice, 1 the collar, 2 the hem).
-- fn `clothGeo(m: ClothMesh, restMesh?: ClothMesh): THREE.BufferGeometry` figure/top.ts:452 — A BufferGeometry of a cloth mesh with `uv` (u round the ring, v 0..1 from the top row to the hem) and `aRest`…
-- fn `topHemRest(def: TopDef, coarse = false): ClothMesh` figure/top.ts:490 — The rest mesh of the top's hem (pelvis space, pinned at its top row): the full grid, or the coarse one for a …
-- fn `topHem(def: TopDef, m: ClothMesh, rest: ClothMesh): THREE.Mesh` figure/top.ts:502 — The hem of the top as a mesh of solved cloth `m` (`rest`: its rest mesh, for the marks and seams of the desig…
-- fn `makeTop(def: TopDef, hem?: ClothMesh | null): THREE.Group` figure/top.ts:511 — The cel-shaded top of `def` in chest space (+y down, +z front): the collar, the bodice, the bands, the blocks…
-- fn `topVols(def: TopDef, chest: Xf, pelvis: Xf, mask: number): Vol[]` figure/top.ts:539 — The volumes of a top (`TopDef.colliders`) on the bones of a pose (their lathes made once per definition).
-- fn `topPart<P extends FigurePose>(def: TopDef, o: TopPartOpts<P> = {}): Part<P, TopState | null>` figure/top.ts:564 — The top `def` as a part (`figure/part`) of a body with a trunk (`Proportions.trunk`).
-- types: `TopInk` :35, `TopShade` :39, `TopLine` :48, `TopMark` :59, `TopBand` :68, `CollarFlat` :80, `TopFlat` :95, `TopCol` :112, `TopShaderMark` :116, `TopMarks` :134, `TopShader` :137, `TopLathe` :157, `TopBox` :160, `TopGpu` :163, `TopDef` :181, `TopState` :534, `TopPartOpts` :550
+- fn `topFrag(d: TopShader): string` figure/top.ts:147 — The fragment shader of the top (`uMode` 0 the bodice, 1 the collar, 2 the hem).
+- fn `clothGeo(m: ClothMesh, restMesh?: ClothMesh): THREE.BufferGeometry` figure/top.ts:250 — A BufferGeometry of a cloth mesh with `uv` (u round the ring, v 0..1 from the top row to the hem) and `aRest`…
+- fn `topHemRest(def: TopDef, coarse = false): ClothMesh` figure/top.ts:288 — The rest mesh of the top's hem (pelvis space, pinned at its top row): the full grid, or the coarse one for a …
+- fn `topHem(def: TopDef, m: ClothMesh, rest: ClothMesh): THREE.Mesh` figure/top.ts:300 — The hem of the top as a mesh of solved cloth `m` (`rest`: its rest mesh, for the marks and seams of the desig…
+- fn `makeTop(def: TopDef, hem?: ClothMesh | null): THREE.Group` figure/top.ts:309 — The cel-shaded top of `def` in chest space (+y down, +z front): the collar, the bodice, the bands, the blocks…
+- fn `topVols(def: TopDef, chest: Xf, pelvis: Xf, mask: number): Vol[]` figure/top.ts:337 — The volumes of a top (`TopDef.colliders`) on the bones of a pose (their lathes made once per definition).
+- fn `topPart<P extends FigurePose>(def: TopDef, o: TopPartOpts<P> = {}): Part<P, TopState | null>` figure/top.ts:358 — The top `def` as a part (`figure/part`) of a body with a trunk (`Proportions.trunk`).
+- types: `TopCol` :27, `TopShaderMark` :31, `TopMarks` :49, `TopShader` :52, `TopLathe` :72, `TopBox` :75, `TopGpu` :78, `TopDef` :96, `TopState` :332, `TopPartOpts` :347
 
 ## @pve/engine/figure/volumes
 
@@ -800,49 +773,53 @@ Frost on a picture: ice grows in from the edges of a w x h rectangle and is draw
 
 GL plumbing on top of three.js: HDR render targets, fullscreen shader passes, a texture compositor and Canvas2D layers uploaded as textures.
 
-- re-export `export { SCALE };` gl.ts:10
-- const `W = 1920` gl.ts:12 — Logical canvas: scenes lay out in these px at every output scale.
-- const `H = 1080` gl.ts:13
-- const `PW = W * SCALE` gl.ts:15 — Physical (output) size: the logical canvas times SCALE (`?scale=2` → 3840x2160).
-- const `PH = H * SCALE` gl.ts:16
-- const `SS_TAP: THREE.IUniform<number>` gl.ts:26 — Supersampling shared across motion-blur sub-frames.
-- const `SS_TAP_GLSL = '…'` gl.ts:28 — GLSL: the ssTap uniform, and loop bounds and weight for the taps this sub-frame takes.
-  - GLSL: `int ssK0()` :30, `int ssK1()` :31, `float ssWeight()` :32
-- re-export `export { FRAME_SKEW } from './skew';` gl.ts:34
-- fn `rtScale(rt: THREE.WebGLRenderTarget | null)` gl.ts:38 — Physical px per logical px of a render target made by makeRT (1 for other targets; SCALE for the canvas).
-- fn `allowLiveResolution()` gl.ts:52 — From now on, new FSPasses follow the size of their target, so `setLiveResolution` works.
-- fn `liveFactorOf(rt: THREE.WebGLRenderTarget | null)` gl.ts:57 — The live resolution factor of a target: 1 for the canvas and for each target that does not follow it.
-- fn `followResolution(rt: THREE.WebGLRenderTarget)` gl.ts:60 — Makes `rt` follow the live resolution.
-- fn `setLiveResolution(factor: number)` gl.ts:78 — Sets the size of all live targets to `factor` (0..1] of the output size, during playback: no shader compiles …
-- fn `makeRT(w = W, h = H, opts: Partial<THREE.RenderTargetOptions> & { pxScale?: number; live?: boolean } = {})` gl.ts:94 — HDR render target.
-- fn `warmTarget(): THREE.WebGLRenderTarget` gl.ts:127 — A target of 1 px for a draw that only makes programs ready at load (`FSPass.warm`).
-- fn `allowLightEffects()` gl.ts:141 — From now on, the heavy effects are made with a light form (print-fields.ts, jpeg-light.ts) next to the full o…
-- fn `hasLightEffects()` gl.ts:146 — True after `allowLightEffects`.
-- fn `setLightEffects(on: boolean)` gl.ts:149 — The heavy effects take their light form (true) or their full form from the next frame.
-- fn `lightEffects()` gl.ts:155 — True while the heavy effects take their light form.
-- fn `collectPasses()` gl.ts:159 — From now on, every new FSPass is kept in a list until `takePasses` (the engine compiles its passes and those …
-- fn `takePasses(): FSPass[]` gl.ts:163 — The passes made since `collectPasses`.
-- class `class FSPass` gl.ts:174 — A fullscreen fragment-shader pass.
+- re-export `export { SCALE };` gl.ts:11
+- const `W = 1920` gl.ts:13 — Logical canvas: scenes lay out in these px at every output scale.
+- const `H = 1080` gl.ts:14
+- const `PW = W * SCALE` gl.ts:16 — Physical (output) size: the logical canvas times SCALE (`?scale=2` → 3840x2160).
+- const `PH = H * SCALE` gl.ts:17
+- const `SS_TAP: THREE.IUniform<number>` gl.ts:27 — Supersampling shared across motion-blur sub-frames.
+- const `SS_TAP_GLSL = '…'` gl.ts:29 — GLSL: the ssTap uniform, and loop bounds and weight for the taps this sub-frame takes.
+  - GLSL: `int ssK0()` :31, `int ssK1()` :32, `float ssWeight()` :33
+- re-export `export { FRAME_SKEW } from './skew';` gl.ts:35
+- fn `rtScale(rt: THREE.WebGLRenderTarget | null)` gl.ts:39 — Physical px per logical px of a render target made by makeRT (1 for other targets; SCALE for the canvas).
+- fn `allowLiveResolution()` gl.ts:53 — From now on, new FSPasses follow the size of their target, so `setLiveResolution` works.
+- fn `liveFactorOf(rt: THREE.WebGLRenderTarget | null)` gl.ts:58 — The live resolution factor of a target: 1 for the canvas and for each target that does not follow it.
+- fn `followResolution(rt: THREE.WebGLRenderTarget)` gl.ts:61 — Makes `rt` follow the live resolution.
+- fn `setLiveResolution(factor: number)` gl.ts:79 — Sets the size of all live targets to `factor` (0..1] of the output size, during playback: no shader compiles …
+- fn `makeRT(w = W, h = H, opts: Partial<THREE.RenderTargetOptions> & { pxScale?: number; live?: boolean } = {})` gl.ts:95 — HDR render target.
+- fn `warmTarget(): THREE.WebGLRenderTarget` gl.ts:128 — A target of 1 px for a draw that only makes programs ready at load (`FSPass.warm`).
+- fn `allowLightEffects()` gl.ts:142 — From now on, the heavy effects are made with a light form (print-fields.ts, jpeg-light.ts) next to the full o…
+- fn `hasLightEffects()` gl.ts:147 — True after `allowLightEffects`.
+- fn `setLightEffects(on: boolean)` gl.ts:150 — The heavy effects take their light form (true) or their full form from the next frame.
+- fn `lightEffects()` gl.ts:156 — True while the heavy effects take their light form.
+- fn `collectPasses()` gl.ts:160 — From now on, every new FSPass is kept in a list until `takePasses` (the engine compiles its passes and those …
+- fn `takePasses(): FSPass[]` gl.ts:164 — The passes made since `collectPasses`.
+- class `class FSPass` gl.ts:175 — A fullscreen fragment-shader pass.
   - mat, mesh, scene, cam, u, warm(), render(), dispose()
-- const `COPY_FRAG = '…'` gl.ts:250 — FSPass body that copies texture `src` (uniform `src`).
-- fn `compositeFrag(decl = 'uniform float opacity;', opacity = 'opacity')` gl.ts:256 — FSPass body of a Compositor draw (`tex` through `uvXform`, `tint`, `premult`) scaled by `opacity`, a GLSL flo…
-- class `class Compositor` gl.ts:272 — Draws a texture over a target with a blend mode, opacity, tint and optional UV transform.
+- const `COPY_FRAG = '…'` gl.ts:266 — FSPass body that copies texture `src` (uniform `src`).
+- fn `compositeFrag(decl = 'uniform float opacity;', opacity = 'opacity')` gl.ts:272 — FSPass body of a Compositor draw (`tex` through `uvXform`, `tint`, `premult`) scaled by `opacity`, a GLSL flo…
+- class `class Compositor` gl.ts:288 — Draws a texture over a target with a blend mode, opacity, tint and optional UV transform.
   - draw(), dispose()
-- class `class GlitchPass` gl.ts:327 — Fullscreen digital glitch, slice displacement, and RGB split post-effect.
+- class `class GlitchPass` gl.ts:343 — Fullscreen digital glitch, slice displacement, and RGB split post-effect.
   - render(), dispose()
-- fn `scaleContext2D(c: CanvasRenderingContext2D, s: number)` gl.ts:372 — Make a 2D context draw in logical px on a backing store `s` times larger: a base transform of `s`, and setTra…
-- fn `setLayerRenderer(r: THREE.WebGLRenderer)` gl.ts:403 — Engine: the renderer that `Layer2D` layers with `gpu: true` decode on.
-- class `class Layer2D` gl.ts:445 — A 1920x1080 (logical) Canvas2D surface uploaded as an sRGB texture (decoded to linear when sampled).
+- fn `scaleContext2D(c: CanvasRenderingContext2D, s: number)` gl.ts:388 — Make a 2D context draw in logical px on a backing store `s` times larger: a base transform of `s`, and setTra…
+- fn `keepOnGpu(c: CanvasRenderingContext2D)` gl.ts:433 — Keeps the canvas of `c` on the GPU in Firefox: call it once a frame, before the canvas is cleared for a new p…
+- fn `allowGpuLayers()` gl.ts:451 — From now on, a `Layer2D` without the options `gpu` and `readback` is a `gpu` layer.
+- fn `deviceTransform(c: CanvasRenderingContext2D): DOMMatrix` gl.ts:459 — The transform of `c` to the px of its canvas, for a drawing that goes to a target of that size on the GPU.
+- fn `setLayerRenderer(r: THREE.WebGLRenderer)` gl.ts:467 — Engine: the renderer that `Layer2D` layers with `gpu: true` decode on.
+- fn `engineRenderer(): THREE.WebGLRenderer` gl.ts:471 — The renderer of the engine, for a helper that draws on the GPU for a plain Canvas2D canvas.
+- class `class Layer2D` gl.ts:516 — A 1920x1080 (logical) Canvas2D surface uploaded as an sRGB texture (decoded to linear when sampled).
   - canvas, ctx, texture, clear(), upload(), drawTo(), dispose()
-- fn `makeCanvas(w = W, h = H, scale = SCALE, o: { readback?: boolean } = {}): { cv: HTMLCanvasElement; c: CanvasRenderingContext2D }` gl.ts:531 — A scaled Canvas2D and context for CPU-side rasterization.
-- fn `canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, o: { anisotropy?: number; wrapS?: THREE.Wrapping; repeat?: [number, …` gl.ts:543 — A texture of a picture that `draw` paints once on a new w x h canvas (device px, no scale), in sRGB colours.
-- fn `clearRT(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget | null, rgb: [number, number, number] = [0, 0, 0], a = 1)` gl.ts:560 — Clear a render target to a linear colour.
-- const `MISSING_CELLS = 8` gl.ts:572 — Default cells along the longest side of a mesh.
-- fn `missingMaterial(cell: number, side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial` gl.ts:581 — Object-space unlit magenta and black (#ff00ff / #000000) checkerboard material.
-- fn `cellOfMesh(mesh: THREE.Mesh): number` gl.ts:610 — The cell size of a mesh: its longest object-space side over `MISSING_CELLS`.
-- fn `setMissing(root: THREE.Object3D, on: boolean, cell?: number)` gl.ts:624 — Swaps the materials of every mesh under `root` for the missing-texture checker, or back to the ones they had.
-- fn `missingAt(root: THREE.Object3D, spans: readonly (readonly [number, number])[], t: number, cell?: number)` gl.ts:641 — `setMissing` from time spans `[from, to)`: the object shows the checker while t is in a span.
-- types: `BlendMode` :269, `GlitchOptions` :311
+- fn `makeCanvas(w = W, h = H, scale = SCALE, o: { readback?: boolean } = {}): { cv: HTMLCanvasElement; c: CanvasRenderingContext2D }` gl.ts:607 — A scaled Canvas2D and context for CPU-side rasterization.
+- fn `canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, o: { anisotropy?: number; wrapS?: THREE.Wrapping; repeat?: [number, …` gl.ts:619 — A texture of a picture that `draw` paints once on a new w x h canvas (device px, no scale), in sRGB colours.
+- fn `clearRT(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget | null, rgb: [number, number, number] = [0, 0, 0], a = 1)` gl.ts:636 — Clear a render target to a linear colour.
+- const `MISSING_CELLS = 8` gl.ts:648 — Default cells along the longest side of a mesh.
+- fn `missingMaterial(cell: number, side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial` gl.ts:657 — Object-space unlit magenta and black (#ff00ff / #000000) checkerboard material.
+- fn `cellOfMesh(mesh: THREE.Mesh): number` gl.ts:686 — The cell size of a mesh: its longest object-space side over `MISSING_CELLS`.
+- fn `setMissing(root: THREE.Object3D, on: boolean, cell?: number)` gl.ts:700 — Swaps the materials of every mesh under `root` for the missing-texture checker, or back to the ones they had.
+- fn `missingAt(root: THREE.Object3D, spans: readonly (readonly [number, number])[], t: number, cell?: number)` gl.ts:717 — `setMissing` from time spans `[from, to)`: the object shows the checker while t is in a span.
+- types: `BlendMode` :285, `GlitchOptions` :327
 
 ## @pve/engine/glsl/common
 
@@ -905,11 +882,11 @@ The light form of the JPEG effect (jpeg.ts), for a player with light effects: th
 
 A real JPEG re-save on the GPU, without the entropy coder: 8x8 DCT of the luma, 4:2:0 chroma (16x16 px blocks), quantization with the baseline tables at a quality, inverse DCT. Four separable passes of 8 taps. `passes` re-saves run in one …
 
-- fn `qualityScale(q: number)` jpeg.ts:110 — JPEG quality (1..100) to the scale of the baseline tables.
-- fn `dialUp(t: number, beat: number, notes: readonly number[], hold?: number): JpegOpts | undefined` jpeg.ts:131 — A dial-up schedule: the frame comes in as a JPEG on a slow line, on notes of a song in 4/4 (`beat` s a beat).
-- class `class Jpeg` jpeg.ts:191 — The JPEG effect.
+- fn `qualityScale(q: number)` jpeg.ts:111 — JPEG quality (1..100) to the scale of the baseline tables.
+- fn `dialUp(t: number, beat: number, notes: readonly number[], hold?: number): JpegOpts | undefined` jpeg.ts:132 — A dial-up schedule: the frame comes in as a JPEG on a slow line, on notes of a song in 4/4 (`beat` s a beat).
+- class `class Jpeg` jpeg.ts:192 — The JPEG effect.
   - render(), warm(), warmAsync(), dispose()
-- types: `JpegOpts` :115
+- types: `JpegOpts` :116
 
 ## @pve/engine/lines
 
@@ -1194,6 +1171,20 @@ Pipelined readback of the engine's finished frame as packed RGB (rgb24) through 
 - class `class PackedReadback` readback.ts:23 — The frame as packed RGB (rgb24, a quarter fewer bytes to read back and send than RGBA), read through three pi…
   - BYTES, rgbRT, rgbPass, start(), finish(), dispose()
 
+## @pve/engine/repeat
+
+Passes that repeat, on a software renderer (software.ts). A picture on twos, a page that waits, a print whose seed holds: the pass gets the same uniforms and the same textures as at its last draw, and would work out the same pixels. Here i…
+
+- class `class Slots` repeat.ts:14 — What one pass drew last, for each target that it draws into.
+  - of, kept
+- fn `touch(rt: THREE.WebGLRenderTarget | null)` repeat.ts:23 — `rt` has a new picture.
+- fn `uniformText(uniforms: Record<string, THREE.IUniform>, skip?: string): string | null` repeat.ts:59 — The uniforms as text, or null when one can change unseen.
+- class `class Repeats` repeat.ts:71 — The engine's record of what the targets hold.
+  - on, draw(), forget()
+- fn `startRepeats(renderer: THREE.WebGLRenderer)` repeat.ts:169 — Engine: from now on the passes of `renderer` do not draw what they drew before.
+- fn `repeatsOf(renderer: THREE.WebGLRenderer): Repeats | null` repeat.ts:171 — The record of `renderer`, or null: on a GPU, or for a renderer that is not the engine's.
+- fn `forgetRepeats(mine: Slots)` repeat.ts:173 — Ends the kept pictures of a pass that goes.
+
 ## @pve/engine/rig
 
 rig: the board and the checks of a 2D figure rig for `pve rig`. A project module describes its figure in a `RigFigure` (named poses, number settings, a draw function and a probe that names the joints) and exports `rigBoard(make)` as its de…
@@ -1218,6 +1209,7 @@ rig: the board and the checks of a 2D figure rig for `pve rig`. A project module
 Output resolution multiplier, read once from the page URL (`?scale=2` renders 3840x2160, `?scale=0.5` renders 960x540 for slow GPUs). Scenes keep laying out in logical 1920x1080 px; the engine renders at SCALE x that. Kept in its own modul…
 
 - const `SCALE = readScale()` scale.ts:13 — Physical pixels per logical pixel of the output (0.5, or an integer 1..4, default 1).
+- const `LOGICAL_FRAG = SCALE === 1 ? 'gl_FragCoord.xy' : '(gl_FragCoord.xy / ${SCALE.toFixed(1)})'` scale.ts:16 — GLSL: the place of the fragment in logical px, for a shader without `glsl/common.ts` (which has FRAG_PX).
 
 ## @pve/engine/scene
 

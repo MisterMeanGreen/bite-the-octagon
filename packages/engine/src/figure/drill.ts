@@ -12,6 +12,7 @@
 //             swung and bent by the lag of the springs; each gives its card (`drillCard`) and the root and the tip of
 //             its coil in figure units (a scene can track them).
 // The hair part (`figure/hair`) puts the drills on a figure.
+import { LOGICAL_FRAG } from '../scale';
 import { clamp01, smooth, TAU } from '../util';
 import { trace, type V3 } from '../puppet';
 import type { Rig } from './body';
@@ -475,22 +476,6 @@ export function drillCard(dr: DrillState): DOMMatrix {
 
 /** A drill smaller than this (its `size`) is left out. */
 export const DRILL_MIN = 0.001;
-
-/** A drill on Canvas2D in figure space, on its card (`paintDrill2d`). `scale`: the sheet px a unit of the figure. */
-export function paintDrillOn2d(c: CanvasRenderingContext2D, k: Ink, D: DrillsDef, dr: DrillState, scale: number) {
-  const op = clamp01(dr.d.open ?? 0), sz = dr.d.size ?? 1;
-  const [ox, oy] = dr.d.offset ?? [0, 0];
-  c.save();
-  c.translate(dr.at[0] + ox, dr.at[1] + oy);
-  c.rotate(dr.rot * 0.5 * (1 - op));
-  if (dr.s < 0) c.scale(-1, 1);
-  c.rotate(-dr.ang * (1 - op));
-  if (dr.d.flip) c.scale(1, -1);
-  c.scale(sz, sz * (dr.len + (1 - dr.len) * op));
-  paintDrill2d(c, k, D.shape, D.flat, dr.d, dr.spin, dr.bend, scale * sz);
-  c.restore();
-}
-
 // ---------- GPU ----------
 
 /**
@@ -514,7 +499,7 @@ void main() {
   vec3 col = vTint;
   if (near) {
     float rim = (1.0 - abs(vAux.x)) * vAux.y;
-    if (vAux2.x >= u0 && vAux2.x < u1 && dotAt(gl_FragCoord.xy)) col = ${vec(g.line)};
+    if (vAux2.x >= u0 && vAux2.x < u1 && dotAt(${LOGICAL_FRAG})) col = ${vec(g.line)};
     if (gloss && abs(vAux.x + 0.32) * vAux.y < vAux2.w) col = ${vec(g.gloss)};
     if (rim < vAux.w) col = ${vec(g.line)};
   }

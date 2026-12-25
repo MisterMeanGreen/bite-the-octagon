@@ -1,0 +1,1 @@
+function e(e,t,n=!0){let r=document.createElement(`canvas`);r.width=e,r.height=t;let i=r.getContext(`2d`,{willReadFrequently:n});if(!i)throw Error(`Not enough canvas memory`);return i}export{e as t};

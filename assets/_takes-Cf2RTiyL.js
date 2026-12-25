@@ -1,0 +1,1 @@
+export{t as Takes,n as whole}from"./_takes-CRScmQqS.js";

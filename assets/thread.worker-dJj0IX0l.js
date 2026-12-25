@@ -1,0 +1,1 @@
+(function(){addEventListener(`message`,async({data:e})=>{let t=(await WebAssembly.instantiate(e.module,{env:{memory:e.memory}})).exports;t.__stack_pointer.value=e.stack,postMessage(`ready`),t.serve(),close()})})();

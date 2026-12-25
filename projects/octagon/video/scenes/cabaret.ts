@@ -110,9 +110,33 @@ const open=async(url:string)=>{
 }
 // Decoded when it loads, so that its first draw does not wait.
 const picture=async(url:string)=>createImageBitmap(await (await open(url)).blob())
-/** At the output scale 0.5x a picture shows at half its size: the page then holds a quarter of its pixels. */
+/**
+ * At the output scale 0.5x a picture shows at half its size: the page then holds a quarter of its pixels. A canvas makes the
+ * small copy. `createImageBitmap` with a new size gives an opaque picture in Firefox when the picture is a part of raw pixels,
+ * as the pictures of `footageFrames` are: the clear border of a cutout then hides what is behind it.
+ */
+let bench:OffscreenCanvas|undefined
 async function halved(im:ImageBitmap){
-  const small=await createImageBitmap(im,{resizeWidth:Math.ceil(im.width/2),resizeHeight:Math.ceil(im.height/2),resizeQuality:'high'})
+  const w=Math.ceil(im.width/2),h=Math.ceil(im.height/2)
+  const paint=(c:CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D|null)=>{
+    if(!c)throw Error('Not enough canvas memory')
+    c.imageSmoothingQuality='high'
+    c.drawImage(im,0,0,w,h)
+  }
+  let small:ImageBitmap
+  if(typeof OffscreenCanvas==='function'){
+    // (a new size clears the canvas, and so does the hand-over of its picture)
+    bench??=new OffscreenCanvas(w,h)
+    if(bench.width!==w)bench.width=w
+    if(bench.height!==h)bench.height=h
+    paint(bench.getContext('2d'))
+    small=bench.transferToImageBitmap()
+  }else{
+    const canvas=document.createElement('canvas')
+    canvas.width=w;canvas.height=h
+    paint(canvas.getContext('2d'))
+    small=await createImageBitmap(canvas)
+  }
   im.close()
   return small
 }

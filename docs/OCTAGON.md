@@ -13,9 +13,12 @@ This repository is a fork of [Probable Video Editor](https://github.com/FuouM/pr
 | `app/src/ui/apple-audio.ts` | The sound on an iPhone or an iPad (see "iPhone sound"). `app/site/player.ts` picks it there. |
 | `app/site/edition.ts` | A phone opens at 960 x 540, and the menu bar leads to this repository and to `watch.html`. `app/site/boot.ts` imports it first. |
 | `app/public/` | `watch.html` and `bite-the-octagon.webm`, the recording of the player. |
+| `packages/engine/src/footagepicture.ts`, `footagepixels.ts`, `footagepixels.worker.ts` | A frame that the browser gives as RGB (Firefox does) becomes a picture in the worker of `footageFrames`, not on the page. pve reads such a frame on the page. Offer this change to pve, then take its form. |
 | Root files | `studio.ts`, `choose.ts`, the `.cmd` launchers, `Notices/`, `webm/`. |
 
 Every other file is the file of pve. Keep it that way: a change to the engine or the player goes to pve first.
+
+`FSPass.render` in `packages/engine/src/gl.ts` sets the pixel scale of the live resolution before the repeat check of pve pull request 52. It is part of the hand merge below.
 
 The automatic quality of the player (RES: Auto) came from the pve branch `claude/project-thread-cy5ftc` (pull request 47) before pve merged it. When pve merges it, `git merge upstream/main` takes its final form. Until then, a later change of pve can touch the same lines (pull request 48, the EFFECTS setting, did): keep both sides in `app/site/player.ts`, `app/site/index.html`, `packages/engine/src/gl.ts` and `docs/SITE.md`, and make `docs/ENGINE-INDEX.md` again with `bun run pve index`.
 
@@ -68,7 +71,7 @@ The singer is a take of its own, `singer` in `cabaret.ts`. Each of the 120 pairs
 
 On a computer RES is on Auto, the automatic quality of pve (see `docs/SITE.md`). It makes the render targets of the engine smaller while the song plays on a slow computer. The cost of this video is its canvas, so `cabaret.ts` draws on a canvas of the size that the player draws now (`liveFactorOf`), and keeps one canvas for each size. A visitor who wants every pixel picks 1x in RES.
 
-A phone opens at 0.5x (960 x 540) and stays there, as before. At the output scale 0.5x a picture shows at half its size. A take wider than 960 px has a small web pack of pve. The scene makes the other takes and the backgrounds smaller as they load, so the page holds a quarter of their pixels.
+A phone opens at 0.5x (960 x 540) and stays there, as before. At the output scale 0.5x a picture shows at half its size. A take wider than 960 px has a small web pack of pve. The scene makes the other takes and the backgrounds smaller as they load, so the page holds a quarter of their pixels. A canvas makes the small copy (`halved` in `cabaret.ts`). `createImageBitmap` with a new size gives an opaque picture in Firefox for a picture of `footageFrames`: each small cutout then has a pale box that hides the background.
 
 `tests/octagon-takes.test.ts` runs the score the same way and fails when it draws a picture that no take holds.
 
@@ -88,6 +91,8 @@ The site is the branch `gh-pages`. It is updated by hand, together with `main`, 
 bun run site:data -- octagon --keep-audio   # only after a source changed
 bun run site:build                          # writes out/site/
 ```
+
+Before the copy, play the built site (`bun run site:preview`) in Firefox and in Chrome, at Auto and with `&scale=0.5`, the size of a phone. Look at the refrain (0:21 to 0:33): the background must show behind every cutout. The two browsers make pictures in different ways, and a fault of one size does not show at the other.
 
 Copy `out/site/` over a worktree of `gh-pages` and keep the old hashed files of `assets/`, so that an open page can still load them. A Windows checkout turns `index.html` and `watch.html` into CRLF: change them back to LF before the commit.
 

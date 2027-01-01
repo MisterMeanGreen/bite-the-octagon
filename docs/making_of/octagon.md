@@ -8,7 +8,7 @@ Open the editor or run **Render.cmd** from the repository root. The selected cut
 
 Watch the [live cut](https://mistermeangreen.github.io/bite-the-octagon/?project=octagon&playback=live&t=3) from 3.00 to 3.52 seconds. The octagon grows out of the piano shot and pulls toward the camera. Playing the full take inside it made Jack look like he was already talking before the gasp. Holding the whole face made him look frozen.
 
-In the `wire` section of the [score](../../projects/octagon/video/scenes/_score.ts), exposure 18 holds the eyes, hair and shoulders in place. From 3.105 to 3.510 seconds, the lips ease through exposures 17, 16 and 15. Four nested ellipses soften the blend inside the beard. The same transform moves both layers and the octagon. To change the expression without changing the camera, edit the 0.405-second envelope.
+In `wire` of the [first verse](../../projects/octagon/video/scenes/_verse.ts), exposure 18 holds the eyes, hair and shoulders in place. From 3.105 to 3.510 seconds, the lips ease through exposures 17, 16 and 15. Four nested ellipses soften the blend inside the beard. The same transform moves both layers and the octagon. To change the expression without changing the camera, edit the 0.405-second envelope.
 
 ## The singer and the spoken cut
 
@@ -26,7 +26,7 @@ The [video-only page](https://mistermeangreen.github.io/bite-the-octagon/watch.h
 
 ## End card
 
-In `projects/octagon/video/scenes/_score.ts`, find `audioCredit` to change the name. At 38.26 seconds, 音源　mortdani rises below the brush title. The smaller アストラ 6.3 で制作 follows at 38.42 seconds. Both leave with the picture.
+In `projects/octagon/video/scenes/_finale.ts`, find `audioCredit` to change the name. At 38.26 seconds, 音源　mortdani rises below the brush title. The smaller アストラ 6.3 で制作 follows at 38.42 seconds. Both leave with the picture.
 
 ## Choose the portraits
 
@@ -40,7 +40,7 @@ The project opens with **B · Cut paper**. For a direct comparison, start at 16.
 
 Run a selector from the extracted folder and open or reload the project. To check the current choice, run `bun choose.ts` with no arguments. **Render.cmd** exports the selected version as `Bite_the_Octagon_v9A.mp4`, `Bite_the_Octagon_v9.mp4` or `Bite_the_Octagon_v9C.mp4`. Changing the selection only updates one letter in `video/scenes/_panels.ts`. The clock hand still leads into 「ごめん。」 in all three versions.
 
-To tune the motion, find `function triptych` in `video/scenes/_score.ts`. Its `times` array follows the muted REAPER guide on track 42. The emphasis moves from the top portrait on *bo* (17.1699 s) to the middle on *ku* (17.3910 s), down to the bottom on *o* (17.6188 s) and back to the middle on *do* (17.8766 s). All three styles use the same source frames.
+To tune the motion, find `function triptych` in `video/scenes/_triptych.ts`. Its `times` array follows the muted REAPER guide on track 42. The emphasis moves from the top portrait on *bo* (17.1699 s) to the middle on *ku* (17.3910 s), down to the bottom on *o* (17.6188 s) and back to the middle on *do* (17.8766 s). All three styles use the same source frames.
 
 ## Find the Elmo cameos
 
@@ -78,7 +78,7 @@ The video loads its own character subsets. To set new characters, substitute the
 
 The finished MP4 plays on its own. To change the edit on Windows, extract this archive to a short local path. Install [Bun 1.4 or later](https://bun.sh/), [Google Chrome](https://www.google.com/chrome/) and [FFmpeg](https://ffmpeg.org/download.html) with libx264 and AAC on your PATH. Use a current Git install for the studio's change indicators.
 
-1. Run **Open_Editor.cmd**. The first launch downloads the packages in the two Bun lockfiles and runs the editor checks. It registers the included Lyric-Sync workspace with Bun. Keep the two folders together.
+1. Run **Open_Editor.cmd**. The first launch downloads the packages in the Bun lockfile and runs the editor checks. Keep the two folders together.
 2. Open [the local project](http://127.0.0.1:5173/?project=octagon) if the browser hasn't opened. Press Space for playback, comma and period to step frames, or the bracket keys to move between shots.
 3. Run **Render.cmd** to export the edit with the CPU encoder. Find the result under `projects/octagon/out/`. The render uses lossless segments and needs several GB of free space.
 
@@ -95,10 +95,14 @@ The project lives in `projects/octagon/`.
 | `video/video.json` | The 19 shot boundaries, editorial notes, named hits, frame rate and global film treatment. |
 | `video/scenes/_ink.ts` | Pen masks and the motion of 49 Japanese characters. The chosen typefaces supply the visible ink. Latin words can separate by letter. |
 | `video/scenes/_wire.ts` | Tracked paths of the wire in the original artwork. |
-| `video/scenes/cabaret.ts` | The PVE scene, font loader, sprite sheets and shot library shared by all clips. |
+| `video/scenes/cabaret.ts` | The PVE scene, font loader and the library of takes shared by all clips. |
 | `video/scenes/_panels.ts` | Chooses the right-hand portraits and controls the additional peeks. |
 | `video/scenes/_version.ts` | Keeps the table transition on B, the clock iris. The previous drop remains available as A in this file. |
-| `video/scenes/_score.ts` | The drawings, camera moves, text positions, mouths, repeated performances and transitions. Search for the clip ID. |
+| `video/scenes/_score.ts` | The order of a frame: the clip, the transition over it and the lyric strip. `CLIPS` names the function of each clip ID. |
+| `video/scenes/_verse.ts`, `_reply.ts`, `_night.ts`, `_gates.ts`, `_finale.ts` | The drawings, camera moves and text positions of the clips, in the order of the song. |
+| `video/scenes/_stage.ts` | What the clips draw with: the octagon, the clock, the takes, the mouths and the letters. |
+| `video/scenes/_motion.ts` | Colours, easing, mouth times and the swings of the letters (`throws`). |
+| `video/scenes/_triptych.ts`, `_transitions.ts` | The three right-hand portraits, and what crosses a cut. |
 | `video/assets/cues.json` | Onsets for the visible Japanese characters, vowel cuts, spoken English, percussion and lead notes. Times are absolute seconds on the mix. |
 | `video/assets/j.json` | Octagon footage with frame rectangles, eye anchors, mouth shapes and tracked sign positions. Other named sets use the same sprite format. |
 | `video/assets/jmid.json` | Extra HD cutouts. Each entry stores its position in the original take and the matched source frame. |
@@ -122,7 +126,7 @@ Track 42 is a muted vowel guide. The pitched mix is the listening reference. The
 
 ## Adjusting the swing
 
-Open `video/scenes/_score.ts`. The rows of `throws` follow the phrases in `video/assets/cues.json`. Each number is a rotation in radians for one character. A positive number swings clockwise first. Change the sign to reverse it. Use 0.17 for about 10°, 0.35 for 20° or zero to remove the main swing. Repeated accents live just below the comment about the second impact. The bottom lyric strip stays steady.
+Open `video/scenes/_motion.ts`. The rows of `throws` follow the phrases in `video/assets/cues.json`. Each number is a rotation in radians for one character. A positive number swings clockwise first. Change the sign to reverse it. Use 0.17 for about 10°, 0.35 for 20° or zero to remove the main swing. Repeated accents live in `_stage.ts`, just below the comment about the second impact. The bottom lyric strip stays steady.
 
 - `pendulum` controls the pickup, first hit, return and small final swing. The second argument sets the duration in beats. `rebound` controls the separate vertical bounce.
 - For the reference shot, find `17.90`. The arrays `travel`, `tilt` and `opacity` start at master frame 537. Index 6 gives the leftward overshoot on frame 543. The singer remains under `skip===2`. Look for `function triptych` to edit the moving portraits.
@@ -154,4 +158,4 @@ The mix, REAPER edit, original ZUTOMAYO video, Octagon footage and other Jack Bl
 
 The PVE project check reports 15 off-grid cut warnings. These cuts follow the vocal and instrumental accents intentionally. The V9 movie retains the approved stereo mix. Render.cmd uses the supplied full-length WAV for a fresh AAC encode, including the short tail after the last whole picture frame.
 
-[Probable Video Editor](https://github.com/FuouM/probable-video-editor) and [Lyric-Sync](https://github.com/FuouM/Lyric-Sync) are included with their licenses. Additional font notices are under Notices and video/assets.
+[Probable Video Editor](https://github.com/FuouM/probable-video-editor) and [Lyric-Sync](https://github.com/FuouM/Lyric-Sync) are dependencies. `bun install` gets them from GitHub. Additional font notices are under Notices and video/assets.

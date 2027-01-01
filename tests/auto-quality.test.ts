@@ -1,7 +1,7 @@
 // The automatic quality of the web player (app/src/ui/auto-quality.ts) on simulated computers: a 60 Hz screen, a film with cuts,
 // and a cost for each frame that depends on the step.
 import { describe, expect, test } from 'bun:test';
-import { AutoQuality, qualitySteps, type QualityStep } from '../app/src/ui/auto-quality';
+import { AutoQuality, qualitySteps, type QualityStep } from '../site/auto-quality';
 
 const HZ = 1000 / 60;
 const FPS = 30;

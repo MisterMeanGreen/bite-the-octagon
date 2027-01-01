@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Frame } from '@pve/engine/scene';
+import type { Frame } from 'pve/engine/scene';
 import type { Library } from '../projects/octagon/video/scenes/cabaret';
 import { draw } from '../projects/octagon/video/scenes/_score';
 
@@ -79,6 +79,12 @@ test('the score draws only pictures that a take or a still holds', () => {
   }
   expect([...state.misses]).toEqual([]);
   expect(samples).toBeGreaterThan(9000);
+});
+
+test('a jump of the microphone take between two frames shows an exposure that was filmed', () => {
+  const { state, frame } = recorder();
+  for (const from of [22.2165, 22.7133]) for (let t = from; t < from + 0.0015; t += 1e-5) frame(t);
+  expect([...state.misses]).toEqual([]);
 });
 
 test('the blinks hold two frames each on the 30 fps grid', () => {

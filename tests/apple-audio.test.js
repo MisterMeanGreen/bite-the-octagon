@@ -1,6 +1,6 @@
 // The iPhone sound of the web player (app/src/ui/apple-audio.ts). Run with bun test tests/apple-audio.test.js. Keep media clocks deterministic.
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { AppleAudioEngine as StudioAudioEngine } from '../app/src/ui/apple-audio.ts';
+import { AppleAudioEngine as StudioAudioEngine } from '../site/apple-audio.ts';
 
 let element, context, starts, original;
 class Media extends EventTarget {

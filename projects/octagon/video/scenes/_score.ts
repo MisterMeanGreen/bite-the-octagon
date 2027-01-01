@@ -1,5 +1,5 @@
 // The score of Bite the Octagon: the picture of each moment, drawn on one canvas. Each clip of video.json has its part.
-import type {Frame} from '@pve/engine/scene'
+import type {Frame} from 'pve/engine/scene'
 import type {Library} from './cabaret'
 import {stage,type Stage} from './_stage'
 import {breath,hide,one,table,tell,wire} from './_verse'

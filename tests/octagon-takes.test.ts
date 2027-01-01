@@ -3,7 +3,7 @@
 import { expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Frame } from '@pve/engine/scene';
+import type { Frame } from 'pve/engine/scene';
 import type { Library } from '../projects/octagon/video/scenes/cabaret';
 import { draw } from '../projects/octagon/video/scenes/_score';
 

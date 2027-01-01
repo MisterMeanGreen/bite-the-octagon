@@ -1,8 +1,8 @@
 import type * as THREE from 'three'
-import { Rehearsal } from '@pve/engine/canvaswarm'
-import { PictureStore, WHOLE, footageSource, halfPicture, pictureKey, type PictureKey, type PictureSource, type StoredPicture as Still } from '@pve/engine/picturestore'
-import { Scene, perRenderer, type Frame } from '@pve/engine/scene'
-import { Layer2D, SCALE, liveFactorOf } from '@pve/engine/gl'
+import { Rehearsal } from 'pve/engine/canvaswarm'
+import { PictureStore, WHOLE, footageSource, halfPicture, pictureKey, type PictureKey, type PictureSource, type StoredPicture as Still } from 'pve/engine/picturestore'
+import { Scene, perRenderer, type Frame } from 'pve/engine/scene'
+import { Layer2D, SCALE, liveFactorOf } from 'pve/engine/gl'
 import { draw } from './_score'
 import { surface } from './_frames'
 

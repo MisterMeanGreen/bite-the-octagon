@@ -78,7 +78,7 @@ The video loads its own character subsets. To set new characters, substitute the
 
 The finished MP4 plays on its own. To change the edit on Windows, extract this archive to a short local path. Install [Bun 1.4 or later](https://bun.sh/), [Google Chrome](https://www.google.com/chrome/) and [FFmpeg](https://ffmpeg.org/download.html) with libx264 and AAC on your PATH. Use a current Git install for the studio's change indicators.
 
-1. Run **Open_Editor.cmd**. The first launch downloads the packages in the two Bun lockfiles and runs the editor checks. It registers the included Lyric-Sync workspace with Bun. Keep the two folders together.
+1. Run **Open_Editor.cmd**. The first launch downloads the packages in the Bun lockfile and runs the editor checks. Keep the two folders together.
 2. Open [the local project](http://127.0.0.1:5173/?project=octagon) if the browser hasn't opened. Press Space for playback, comma and period to step frames, or the bracket keys to move between shots.
 3. Run **Render.cmd** to export the edit with the CPU encoder. Find the result under `projects/octagon/out/`. The render uses lossless segments and needs several GB of free space.
 
@@ -158,4 +158,4 @@ The mix, REAPER edit, original ZUTOMAYO video, Octagon footage and other Jack Bl
 
 The PVE project check reports 15 off-grid cut warnings. These cuts follow the vocal and instrumental accents intentionally. The V9 movie retains the approved stereo mix. Render.cmd uses the supplied full-length WAV for a fresh AAC encode, including the short tail after the last whole picture frame.
 
-[Probable Video Editor](https://github.com/FuouM/probable-video-editor) and [Lyric-Sync](https://github.com/FuouM/Lyric-Sync) are included with their licenses. Additional font notices are under Notices and video/assets.
+[Probable Video Editor](https://github.com/FuouM/probable-video-editor) and [Lyric-Sync](https://github.com/FuouM/Lyric-Sync) are dependencies. `bun install` gets them from GitHub. Additional font notices are under Notices and video/assets.

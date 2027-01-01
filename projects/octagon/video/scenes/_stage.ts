@@ -1,6 +1,6 @@
 // The stage of one frame: everything that the clips draw with, bound to the canvas, the library and the time of that frame.
 // The same brass rim passes through the eye, the sung circle, the clock case and the gate.
-import type {Frame} from '@pve/engine/scene'
+import type {Frame} from 'pve/engine/scene'
 import type {Library} from './cabaret'
 import {drawInk} from './_ink'
 import {extraPeeks} from './_panels'

@@ -1,0 +1,240 @@
+diff --git a/packages/engine/src/engine.ts b/packages/engine/src/engine.ts
+index 413b28d3abfbabab1367113a05b4124c94567749..90f56c59c34e58d9cfef9d96999b265f8b60ec61 100644
+--- a/packages/engine/src/engine.ts	
++++ b/packages/engine/src/engine.ts
+@@ -4,7 +4,7 @@ import * as THREE from 'three';
+ import type { Assets } from './assets';
+ import { AudioData } from './audio';
+ import { Lyrics } from './lyrics';
+-import { Compositor, FSPass, W, H, PW, PH, SS_TAP, FRAME_SKEW, COPY_FRAG, collectPasses, takePasses, makeRT, clearRT, setLayerRenderer } from './gl';
++import { Compositor, FSPass, W, H, PW, PH, SS_TAP, FRAME_SKEW, COPY_FRAG, collectPasses, takePasses, makeRT, clearRT, setLayerRenderer, allowLiveResolution, followResolution, setLiveResolution } from './gl';
+ import { DEFAULT_POST, Post, type PostParams } from './post';
+ import { Hud } from './hud';
+ import type { Frame, FrameHook, Overlay, OverlayClass, Scene, SceneClass, SceneCtx, PostOverrides } from './scene';
+@@ -110,14 +110,15 @@ export class Engine {
+   /** The steps that the overlay registered with SceneCtx.beforeFrame (called for every frame). */
+   private overlayHooks: FrameHook[] = [];
+   // (the scene targets and the motion-blur sums have a depth buffer: it carries the tile mask of per-tile refinement)
+-  private rts = [makeRT(), makeRT(), makeRT()];
++  // (all are drawn in full for each frame, so they can follow the live resolution)
++  private rts = [makeRT(W, H, { live: true }), makeRT(W, H, { live: true }), makeRT(W, H, { live: true })];
+   // Over transitions ping-pong between these, each reading the one before as `under`
+-  private overRTs = [makeRT(), makeRT()];
+-  readonly mixRT = makeRT();
++  private overRTs = [makeRT(W, H, { live: true }), makeRT(W, H, { live: true })];
++  readonly mixRT = makeRT(W, H, { live: true });
+   // motion-blur sub-frame sums (float: up to hundreds of sub-frames) and their average
+-  readonly sumRT = makeRT(W, H, { type: THREE.FloatType });
+-  readonly newRT = makeRT(W, H, { type: THREE.FloatType });
+-  readonly avgRT = makeRT(W, H, { depthBuffer: false });
++  readonly sumRT = makeRT(W, H, { type: THREE.FloatType, live: true });
++  readonly newRT = makeRT(W, H, { type: THREE.FloatType, live: true });
++  readonly avgRT = makeRT(W, H, { depthBuffer: false, live: true });
+   /** Per-tile refinement of the adaptive sampling: the error estimate, the tile mask and the per-tile gain. */
+   readonly tiles: TileRefiner;
+   /** Sub-frames used for the last rendered frame, and its estimated sampling error after each step. */
+@@ -156,8 +157,13 @@ export class Engine {
+   /**
+    * `readable` (default true): the canvas keeps its frame, so that a caller can read it (toDataURL, drawImage) at any time.
+    * That costs a copy of the frame each time it shows. The web player only shows it, and passes false.
++   * `liveResolution` (default false): the player can call `setResolution` while the song plays.
+    */
+-  constructor(public canvas: HTMLCanvasElement, private loadProject: () => Promise<EngineProject>, o: { readable?: boolean } = {}) {
++  constructor(public canvas: HTMLCanvasElement, private loadProject: () => Promise<EngineProject>, o: { readable?: boolean; liveResolution?: boolean } = {}) {
++    if (o.liveResolution) {
++      allowLiveResolution();
++      followResolution(this.finalRT);
++    }
+     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, preserveDrawingBuffer: o.readable ?? true, powerPreference: 'high-performance' });
+     this.renderer.setPixelRatio(1);
+     this.renderer.setSize(PW, PH, false);
+@@ -448,6 +454,16 @@ export class Engine {
+ 
+   get duration() { return this.audio.duration; }
+ 
++  /**
++   * Draws the next frames at `factor` (0..1] of the output size and shows them scaled up to the canvas. For a player whose
++   * computer is too slow (option `liveResolution`): it does not compile, load or seek, so it can change between two frames. The
++   * canvas layers of the scenes keep their size. Do not use it with `refine: 'tiles'` or a readback: they need the output size.
++   */
++  setResolution(factor: number) {
++    setLiveResolution(factor);
++    this.generation++;
++  }
++
+   /**
+    * Makes the asynchronous inputs of the frame at `t` ready: the steps of SceneCtx.beforeFrame (footage decodes) and
+    * Scene.prepare of the scenes on screen (the video of Flash movies, one frame `dt` each side). Null when there is
+diff --git a/packages/engine/src/gl.ts b/packages/engine/src/gl.ts
+index c1452ed7ae1436d7c7cd7937c322fcb957d15170..7dae7444d8ea892d3cc4643700673f2893c0a7d8 100644
+--- a/packages/engine/src/gl.ts	
++++ b/packages/engine/src/gl.ts
+@@ -1,7 +1,7 @@
+ // GL plumbing on top of three.js: HDR render targets, fullscreen shader passes,
+ // a texture compositor and Canvas2D layers uploaded as textures.
+ import * as THREE from 'three';
+-import { GLSL_COMMON } from './glsl/common';
++import { GLSL_COMMON, PX_SCALE_CONST } from './glsl/common';
+ import { PrintFields } from './print-fields';
+ import { Bakes, splitBakes } from './bake';
+ import { Slots, forgetRepeats, repeatsOf, uniformText } from './repeat';
+@@ -38,12 +38,62 @@ const RT_SCALE = new WeakMap<THREE.WebGLRenderTarget, number>();
+ /** Physical px per logical px of a render target made by makeRT (1 for other targets; SCALE for the canvas). */
+ export function rtScale(rt: THREE.WebGLRenderTarget | null) { return rt ? RT_SCALE.get(rt) ?? 1 : SCALE; }
+ 
++/** A target that follows the live resolution: its size at factor 1, and its current factor. */
++interface LiveRT { w: number; h: number; pxScale: number; factor: number }
++const LIVE = new WeakMap<THREE.WebGLRenderTarget, LiveRT>();
++/** The targets of makeRT with `live` (weak: a scene that is gone takes its targets with it). */
++const liveRTs = new Set<WeakRef<THREE.WebGLRenderTarget>>();
++let liveFactor = 1;
++let liveResolution = false;
++
++/**
++ * From now on, new FSPasses follow the size of their target, so `setLiveResolution` works. A player calls it (through the
++ * `liveResolution` option of Engine) before it makes a pass. Without it the shader text is as before: exports and stills keep their pixels.
++ */
++export function allowLiveResolution() {
++  liveResolution = true;
++}
++
++/** The live resolution factor of a target: 1 for the canvas and for each target that does not follow it. */
++export function liveFactorOf(rt: THREE.WebGLRenderTarget | null) { return (rt && LIVE.get(rt)?.factor) ?? 1; }
++
++/** Makes `rt` follow the live resolution. Only for a target that is drawn again in full before each read: a change of size drops its picture. */
++export function followResolution(rt: THREE.WebGLRenderTarget) {
++  LIVE.set(rt, { w: rt.width, h: rt.height, pxScale: rtScale(rt), factor: 1 });
++  liveRTs.add(new WeakRef(rt));
++  resizeLive(rt);
++}
++
++function resizeLive(rt: THREE.WebGLRenderTarget) {
++  const o = LIVE.get(rt)!;
++  if (o.factor === liveFactor) return;
++  o.factor = liveFactor;
++  rt.setSize(Math.max(1, Math.round(o.w * liveFactor)), Math.max(1, Math.round(o.h * liveFactor)));
++  if (RT_SCALE.has(rt)) RT_SCALE.set(rt, o.pxScale * liveFactor);
++}
++
++/**
++ * Sets the size of all live targets to `factor` (0..1] of the output size, during playback: no shader compiles and no scene
++ * loads again. Canvas layers, bakes and other targets keep their size.
++ */
++export function setLiveResolution(factor: number) {
++  if (!liveResolution) throw new Error('setLiveResolution: the engine was made without liveResolution');
++  if (!(factor > 0 && factor <= 1)) throw new Error(`setLiveResolution: the factor must be over 0 and at most 1, got ${factor}`);
++  liveFactor = factor;
++  for (const ref of liveRTs) {
++    const rt = ref.deref();
++    if (rt) resizeLive(rt);
++    else liveRTs.delete(ref);
++  }
++}
++
+ /**
+  * HDR render target. `w`,`h` are LOGICAL px: the target is allocated at w*SCALE x h*SCALE
+  * (pass `pxScale: 1` for data-sized targets whose resolution must not follow the output scale).
++ * `live: true`: the target also follows the live resolution of a player (`followResolution`).
+  */
+-export function makeRT(w = W, h = H, opts: Partial<THREE.RenderTargetOptions> & { pxScale?: number } = {}) {
+-  const { pxScale = SCALE, ...o } = opts;
++export function makeRT(w = W, h = H, opts: Partial<THREE.RenderTargetOptions> & { pxScale?: number; live?: boolean } = {}) {
++  const { pxScale = SCALE, live = false, ...o } = opts;
+   const rt = new THREE.WebGLRenderTarget(Math.max(1, Math.round(w * pxScale)), Math.max(1, Math.round(h * pxScale)), {
+     type: THREE.HalfFloatType,
+     format: THREE.RGBAFormat,
+@@ -53,6 +103,7 @@ export function makeRT(w = W, h = H, opts: Partial<THREE.RenderTargetOptions> &
+     ...o,
+   });
+   RT_SCALE.set(rt, pxScale);
++  if (live) followResolution(rt);
+   return rt;
+ }
+ 
+@@ -131,6 +182,8 @@ export class FSPass<U extends PassUniforms = PassUniforms> {
+   mesh: THREE.Mesh;
+   scene = new THREE.Scene();
+   cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
++  /** PX_SCALE of the target of this draw (`allowLiveResolution`). */
++  private pxScale: THREE.IUniform<number> | null = null;
+   /** The soft noise of the print look, when this pass can read it from textures (`allowLightEffects`). */
+   private fields: PrintFields | null = null;
+   /** The noise that stays, on a software renderer (bake.ts). */
+@@ -142,6 +195,11 @@ export class FSPass<U extends PassUniforms = PassUniforms> {
+   constructor(frag: string, uniforms: U = {} as U, opts: { blending?: THREE.Blending; transparent?: boolean } = {}) {
+     let common = GLSL_COMMON;
+     this.holes = /\bdiscard\b/.test(frag);
++    if (liveResolution) {
++      common = common.replace(PX_SCALE_CONST, 'uniform float uPxScale;\n#define PX_SCALE uPxScale');
++      // (two passes can share one uniforms object)
++      this.pxScale = (uniforms as PassUniforms).uPxScale ??= { value: SCALE };
++    }
+     if (lightAllowed && frag.includes('PRINT_FIELDS') && uniforms.uSeed) {
+       this.fields = printFields ??= new PrintFields();
+       Object.assign(uniforms, this.fields.uniforms, { uPrintLight: lightOn });
+@@ -193,6 +251,8 @@ export class FSPass<U extends PassUniforms = PassUniforms> {
+     renderer.setRenderTarget(keep);
+   }
+   render(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget | null, clear = false, scissor?: { x: number; y: number; w: number; h: number }) {
++    // (before the text of the uniforms: a pass that repeats must have drawn for this size)
++    if (this.pxScale) this.pxScale.value = SCALE * liveFactorOf(target);
+     const repeats = scissor || clear || !target || this.mat.depthTest || this.mat.depthWrite ? null : repeatsOf(renderer);
+     if (!repeats) return this.paint(renderer, target, clear, scissor);
+     // (a material property that a scene changed, such as the blending, is not in the text of the uniforms)
+@@ -204,7 +264,8 @@ export class FSPass<U extends PassUniforms = PassUniforms> {
+     // (the first draw makes the fields too, at load: so the change to the light form compiles nothing)
+     if (this.fields && (lightOn.value || !this.fields.ready)) this.fields.update(renderer, this.u.uSeed!.value as number);
+     // (light effects draw their own small fields of the boil)
+-    this.bakes?.update(renderer, target?.width ?? PW, target?.height ?? PH, this.fields && lightOn.value ? 'uSeed' : undefined);
++    // (a target at a lower live resolution has other FRAG_PX than the baked texture: the pass works its noise out itself there)
++    this.bakes?.update(renderer, liveFactorOf(target) === 1 ? target?.width ?? PW : 0, target?.height ?? PH, this.fields && lightOn.value ? 'uSeed' : undefined);
+     renderer.setRenderTarget(target);
+     if (scissor) {
+       renderer.setScissorTest(true);
+diff --git a/packages/engine/src/glsl/common.ts b/packages/engine/src/glsl/common.ts
+index 7667d60dd0358a6cf19ef41ff34b9d27f05b1b65..7ce8d123daf823beb8c114a4e5c5d5027726afaf 100644
+--- a/packages/engine/src/glsl/common.ts	
++++ b/packages/engine/src/glsl/common.ts
+@@ -1,6 +1,9 @@
+ import { LIN } from '../palette';
+ import { SCALE } from '../scale';
+ 
++/** The line of GLSL_COMMON that sets the output scale. A live player replaces it with a uniform (`allowLiveResolution` in gl.ts). */
++export const PX_SCALE_CONST = `const float PX_SCALE = ${SCALE.toFixed(1)};`;
++
+ const v3 = (c: [number, number, number]) => `vec3(${c.map((x) => x.toFixed(5)).join(',')})`;
+ 
+ /**
+@@ -13,7 +16,7 @@ export const GLSL_COMMON = /* glsl */ `
+ // Output scale: physical px per logical (1920x1080) px. gl_FragCoord, fwidth and dFdx are in
+ // physical px; FRAG_PX is the fragment's position in logical px (use it for anything that is
+ // meant to be N logical px: grain/dither cells, hatch spacing, pixel-snapped patterns).
+-const float PX_SCALE = ${SCALE.toFixed(1)};
++${PX_SCALE_CONST}
+ #define FRAG_PX (gl_FragCoord.xy / PX_SCALE)
+ const vec3 C_INK = ${v3(LIN.ink)};
+ const vec3 C_INK2 = ${v3(LIN.ink2)};
+diff --git a/packages/engine/src/litview.ts b/packages/engine/src/litview.ts
+index 6ad4e2ff44ccdc7303c63871a254ac1bc58d58ba..cec40c5f5fa091b445f9579ea783d4642d2d78cc 100644
+--- a/packages/engine/src/litview.ts	
++++ b/packages/engine/src/litview.ts
+@@ -3,7 +3,7 @@
+ // quantizes it with an ordered dither (so gradients show the dither pattern), can bend it into a CRT, and scales it x3
+ // with nearest sampling to the 1920x1080 frame.
+ import * as THREE from 'three';
+-import { FSPass, SCALE, W, H } from './gl';
++import { FSPass, SCALE, liveFactorOf, W, H } from './gl';
+ import { SHOULDER_GLSL } from './post';
+ import { LH, LW, col, type Col } from './lit';
+ import { TextLayer } from './textlayer';
+@@ -341,7 +341,9 @@ export class LitView {
+   present(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget, o: Output = {}, text: TextLayer | null = null, x = 0, y = 0, w = W, h = H) {
+     this.setOut(renderer, o, text);
+     const ph = target.height;
+-    const r = { x: x * SCALE, y: ph - (y + h) * SCALE, w: w * SCALE, h: h * SCALE };
++    // (the target can be smaller than the output: the live resolution of a player)
++    const s = SCALE * liveFactorOf(target);
++    const r = { x: x * s, y: ph - (y + h) * s, w: w * s, h: h * s };
+     this.out.u.uScreen!.value = 0;
+     (this.out.u.uRect!.value as THREE.Vector4).set(r.x, r.y, r.w, r.h);
+     this.out.render(renderer, target, false, r);

@@ -28,10 +28,10 @@ bun run site:build
 bun run site:preview
 ```
 
-Open [the player](http://localhost:4173/?project=octagon) in a WebGL2 browser. Press Space to play, 0–9 to seek and F for fullscreen. The browser draws the frames live. [Player guide](docs/SITE.md) · [Edition and publishing notes](docs/OCTAGON.md)
+Open [the player](http://localhost:4173/?project=octagon) in a WebGL2 browser. Press Space to play, 0–9 to seek and F for fullscreen. The browser draws the frames live. [Player guide](https://github.com/FuouM/probable-video-editor/blob/main/docs/SITE.md) · [Edition and publishing notes](docs/OCTAGON.md)
 
 ## Edit or render
 
-Run `bun studio.ts` for the editor or `bun studio.ts render` for the 1080p30 export. On Windows use **Open_Editor.cmd** or **Render.cmd**. The first check installs the pinned dependencies and links the included Lyric-Sync workspace. The render goes to `projects/octagon/out/`.
+Run `bun studio.ts` for the editor or `bun studio.ts render` for the 1080p30 export. On Windows use **Open_Editor.cmd** or **Render.cmd**. The first check installs the pinned dependencies, Probable Video Editor and the song reader of Lyric-Sync among them. The render goes to `projects/octagon/out/`.
 
-The [PVE license](LICENSE), [Lyric-Sync license](Lyric-Sync/LICENSE) and [font notices](Notices) cover their respective components. Music, recordings and footage belong to their respective rights holders.
+The [PVE license](LICENSE), [Lyric-Sync license](https://github.com/FuouM/Lyric-Sync/blob/main/LICENSE) and [font notices](Notices) cover their respective components. Music, recordings and footage belong to their respective rights holders.

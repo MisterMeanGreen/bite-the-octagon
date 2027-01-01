@@ -81,6 +81,12 @@ test('the score draws only pictures that a take or a still holds', () => {
   expect(samples).toBeGreaterThan(9000);
 });
 
+test('a jump of the microphone take between two frames shows an exposure that was filmed', () => {
+  const { state, frame } = recorder();
+  for (const from of [22.2165, 22.7133]) for (let t = from; t < from + 0.0015; t += 1e-5) frame(t);
+  expect([...state.misses]).toEqual([]);
+});
+
 test('the blinks hold two frames each on the 30 fps grid', () => {
   const { state, frame } = recorder();
   for (let f = 0; f < 660; f++) frame(f / 30);

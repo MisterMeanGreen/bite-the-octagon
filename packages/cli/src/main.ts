@@ -7,8 +7,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseArgs, type ParseArgsOptionsConfig } from 'node:util';
 import { runBench } from './bench';
-import { angleOf, readServe, ROOT, serveMatches, useReviewAngle, withPage, type FigureCallInfo, type ServeState } from './browser';
-import { chromeId } from './chrome';
+import { angleOf, fromRoot, readServe, ROOT, serveMatches, useReviewAngle, withPage, type FigureCallInfo, type ServeState } from './browser';
+import { browserKind, chromeId, hasFirefox } from './chrome';
+import { baseTree, runBase } from './basetree';
+import { pairSheet } from './pairsheet';
+import { perfRuns } from './perfruns';
+import { PART, comparePrints, formatPrints, inParts, printOf, printRange, readPrints, writePrints } from './prints';
+import { checkSite, SITE_URL, waitRuns } from './site';
+import { openPr, squash } from './squash';
+import { changeOf, FlashMeter, smallFrames, type Change, type Small } from './videochange';
 import { addBoard, BOARD_T0, renderBoard } from './board';
 import { checkProject } from './check';
 import { importAup } from './aup';
@@ -40,6 +47,7 @@ import { jobSettings } from './renderjob';
 import { segmentSignatures } from '@pve/core/versions';
 import { camStep, cropStrip, frameState, framesAt, judgeSyllable, jumps, JUMP_FLOOR, mainCamera, lyricTargets, marksAt, nameMatcher, union, type LyricCheck, type Rect } from './probe';
 import { audioLanes, audioSummary, candidates, drawGraph, selectTracks, summarize, type FeatureData, type Track } from './motion';
+import { inkLine, letters, MOST_INKS, ruled, tones } from '@pve/engine/dottext';
 import type { CamRecord } from '@pve/engine/marks';
 import { newScene } from './scene';
 import { doctor } from './doctor';
@@ -100,11 +108,19 @@ interface Command {
    * (REVIEW_ANGLE: gl on Windows) unless PVE_ANGLE names one. A function decides per call (rig regress compares stored pixels).
    */
   review?: boolean | ((a: Args) => boolean);
+  /**
+   * The browsers of a command that opens pages. `any`: Chrome, or Firefox with --browser firefox. `chrome`: always Chrome (it compares with
+   * stored pixels of Chrome, or it uses the DevTools of Chrome). A function decides per call.
+   */
+  pages?: 'any' | 'chrome' | ((a: Args) => 'any' | 'chrome');
   run(a: Args): Promise<number>;
 }
 
 const sOpt = (desc: string): Opt => ({ type: 'string', desc });
 const bOpt = (desc: string): Opt => ({ type: 'boolean', desc });
+/** Options that main() adds to commands. */
+const BROWSER_OPT: Opts = { browser: sOpt('chrome (default) or firefox: the browser that renders. Also PVE_BROWSER for every command. PVE_FIREFOX names the Firefox executable') };
+const QUIET_OPT: Opts = { quiet: bOpt('print only the findings and the last line. A run that fails prints everything. Also PVE_QUIET=1 for every command') };
 const PROJECT_OPT: Opts = { project: { type: 'string', short: 'p', desc: 'project id or folder (default: PVE_PROJECT, else the folder with video/video.json at or above the current folder)' } };
 const JSON_OPT: Opts = { json: bOpt('print JSON') };
 const SAMPLE_OPT: Opts = {
@@ -138,13 +154,40 @@ function num(a: Args, key: string, def: number): number {
   return n;
 }
 
+/** `a, b,,c` -> `['a', 'b', 'c']`: an option that takes a list. */
+const commaList = (s: string) => s.split(',').map((v) => v.trim()).filter(Boolean);
+
+/** The path of `file` from the current folder, as the commands print it. */
+const fromHere = (file: string) => path.relative(process.cwd(), file);
+
+/** --step: a positive number of seconds. */
+function stepOf(a: Args, def: number): number {
+  const step = num(a, 'step', def);
+  if (!(step > 0)) throw new UsageError('--step takes a positive number of seconds');
+  return step;
+}
+
+/** --at x,y in 1920 x 1080 px, or undefined without the option. `usage`: the message for a value that is not two numbers. */
+function pointOf(a: Args, usage: string): [number, number] | undefined {
+  if (typeof a.values.at !== 'string') return undefined;
+  const [x, y, ...rest] = a.values.at.split(',').map(Number);
+  if (rest.length || ![x, y].every(Number.isFinite)) throw new UsageError(usage);
+  return [x!, y!];
+}
+
+/** Stops with the list of clips when one of `ids` is not in `clips`. */
+function needClips(clips: { id: string }[], ids: string[]): void {
+  const unknown = ids.filter((id) => !clips.some((c) => c.id === id));
+  if (unknown.length) throw new UsageError(`no clip ${unknown.join(', ')}. Clips: ${clips.map((c) => c.id).join(', ')}`);
+}
+
 /** --samples/--shutter/--scale. */
-function sampling(a: Args, defSamples: string) {
+function sampling(a: Args) {
   const refine = str(a, 'refine', 'tiles');
   if (refine !== 'tiles' && refine !== 'frame') throw new UsageError('--refine takes tiles or frame');
   let samples;
   try {
-    samples = parseSamples(str(a, 'samples', defSamples), { min: num(a, 'min-samples', 4), max: num(a, 'max-samples', 324), tol: num(a, 'tol', 3), refine });
+    samples = parseSamples(str(a, 'samples', '1'), { min: num(a, 'min-samples', 4), max: num(a, 'max-samples', 324), tol: num(a, 'tol', 3), refine });
   } catch (e) {
     throw new UsageError(e instanceof Error ? e.message : String(e));
   }
@@ -152,6 +195,9 @@ function sampling(a: Args, defSamples: string) {
   if (!Number.isInteger(scale) || scale < 1) throw new UsageError('--scale takes a whole number of at least 1');
   return { samples, shutter: num(a, 'shutter', 0.5), scale };
 }
+
+/** --samples/--shutter/--scale and the frame rate of the project: how a command renders its stills. */
+const stillOptions = (a: Args, p: Project) => ({ ...sampling(a), fps: p.resolved.fps });
 
 /** `01:24.320  verse  13.2`: the label of a frame on a sheet. */
 function frameLabel(p: Project, t: number): string {
@@ -182,8 +228,8 @@ const stillFile = (dir: string, t: number) => path.join(dir, `still_${fileTime(t
 /** A scene file under the project folder: its absolute path and its path from the repository root (the dev server path without the slash). */
 function resolveBoardFile(p: Project, file: string): { abs: string; rel: string } {
   const abs = path.resolve(p.dir, file);
-  const rel = path.relative(ROOT, abs).split(path.sep).join('/');
-  if (rel.startsWith('..') || !existsSync(abs)) throw new UsageError(`${file}: no such file under ${path.relative(process.cwd(), p.dir)}`);
+  const rel = fromRoot(abs);
+  if (rel.startsWith('..') || !existsSync(abs)) throw new UsageError(`${file}: no such file under ${fromHere(p.dir)}`);
   return { abs, rel };
 }
 
@@ -209,7 +255,7 @@ function reportJob(r: WaitResult & { file?: boolean }, tail: number, untilFile?:
   const lines = r.log.trimEnd().split('\n');
   if (r.file) {
     console.log(lines.slice(-tail).join('\n'));
-    console.log(`job ${r.job.id}: ${path.relative(process.cwd(), untilFile!)} is ready after ${secs} s (the job still runs, pid ${r.job.pid})`);
+    console.log(`job ${r.job.id}: ${fromHere(untilFile!)} is ready after ${secs} s (the job still runs, pid ${r.job.pid})`);
     return EXIT.ok;
   }
   if (r.code === undefined && !r.lost) {
@@ -249,11 +295,11 @@ async function watchSources(dirs: string[], fn: (why: string) => Promise<void>):
     watch(root, { recursive: true }, (_event, file) => {
       if (!file || /(\.part|\.tmp|~)$/.test(String(file)) || /(^|[\\/])(out|node_modules)[\\/]/.test(String(file))) return;
       clearTimeout(timer);
-      const rel = path.relative(ROOT, path.join(root, String(file))).replaceAll('\\', '/');
+      const rel = fromRoot(path.join(root, String(file)));
       timer = setTimeout(() => void rerun(`changed ${rel}`), 150);
     });
   }
-  console.error(`watching ${roots.map((d) => path.relative(ROOT, d).replaceAll('\\', '/')).join(', ')} (Ctrl-C stops)`);
+  console.error(`watching ${roots.map((d) => fromRoot(d)).join(', ')} (Ctrl-C stops)`);
   return new Promise<never>(() => {});
 }
 
@@ -266,7 +312,7 @@ interface NoteTile { id: string; t: number; crop?: [number, number, number, numb
  */
 function noteTiles(p: Project, sel: string, pad: number): NoteTile[] {
   const all = readProjectNotes(p);
-  const picks = sel.split(',').map((s) => s.trim()).filter(Boolean);
+  const picks = commaList(sel);
   const notes = all.filter((n) => picks.some((s) => (s.includes('*') ? nameMatcher(s)(n.id) : n.id === s || n.id.startsWith(`${s}#`))));
   if (!notes.length) throw new CliError({ rule: 'note', message: `no note matches '${sel}'`, fix: `pve notes --all lists the ids (${all.map((n) => n.id).slice(0, 12).join(', ') || 'no notes'})` });
   const clamp = (x: number, y: number, w: number, h: number): [number, number, number, number] => {
@@ -305,7 +351,7 @@ function diffFolders(dirA: string, dirB: string, o: { tol: number; figures: bool
     if (!inA.has(name) || !inB.has(name)) {
       failed++;
       const where = inA.has(name) ? dirA : dirB;
-      console.log(o.json ? JSON.stringify({ file: name, only: path.relative(process.cwd(), where) }) : `${name}  only in ${path.relative(process.cwd(), where)}  FAIL`);
+      console.log(o.json ? JSON.stringify({ file: name, only: fromHere(where) }) : `${name}  only in ${fromHere(where)}  FAIL`);
       continue;
     }
     const imA = decodePng(readFileSync(path.join(dirA, name))), imB = decodePng(readFileSync(path.join(dirB, name)));
@@ -318,7 +364,7 @@ function diffFolders(dirA: string, dirB: string, o: { tol: number; figures: bool
   }
   if (o.sheet && tiles.length) {
     writeFileSync(o.sheet, encodePng(tileSheet(tiles, 480, 270, 3)));
-    console.error(`${path.relative(process.cwd(), o.sheet)}  (${tiles.length} tiles)`);
+    console.error(`${fromHere(o.sheet)}  (${tiles.length} tiles)`);
   }
   if (!o.json) console.log(`${failed ? 'FAIL' : 'ok'}  ${names.length} files, ${failed} differ or are in one folder only`);
   return failed ? EXIT.error : EXIT.ok;
@@ -361,9 +407,8 @@ function tileSheet(imgs: Image[], cw: number, ch: number, cols: number): Image {
 async function clipSelection(project: string, a: Args): Promise<{ ids: string[]; ranges: [number, number][] } | undefined> {
   if (typeof a.values.clips !== 'string' && a.values.changed !== true) return undefined;
   const p = await openProject(project);
-  const ids = typeof a.values.clips === 'string' ? a.values.clips.split(',').map((s) => s.trim()).filter(Boolean) : changedClips(p);
-  const unknown = ids.filter((id) => !p.resolved.clips.some((c) => c.id === id));
-  if (unknown.length) throw new UsageError(`no clip ${unknown.join(', ')}. Clips: ${p.resolved.clips.map((c) => c.id).join(', ')}`);
+  const ids = typeof a.values.clips === 'string' ? commaList(a.values.clips) : changedClips(p);
+  needClips(p.resolved.clips, ids);
   const picked = p.resolved.clips.filter((c) => ids.includes(c.id));
   return { ids: picked.map((c) => c.id), ranges: picked.map((c) => [c.start, c.end]) };
 }
@@ -397,12 +442,12 @@ function gateOptions(a: Args): GateOptions {
   const golden = str(a, 'golden', 'auto');
   if (golden !== 'auto' && golden !== 'always' && golden !== 'never') throw new UsageError('--golden takes auto, always or never');
   const mode: GoldenMode = golden;
-  const skip = str(a, 'skip', '').split(',').map((s) => s.trim()).filter(Boolean);
+  const skip = commaList(str(a, 'skip', ''));
   if (a.values.quick) {
     if (!skip.includes('test')) skip.push('test');
     if (!skip.includes('golden')) skip.push('golden');
   }
-  const onlyRaw = str(a, 'only', '').split(',').map((s) => s.trim()).filter(Boolean);
+  const onlyRaw = commaList(str(a, 'only', ''));
   const only = onlyRaw.length ? onlyRaw : undefined;
   const known = ['typecheck', 'check', 'test', 'golden', 'determinism'];
   const badSkip = skip.filter((s) => !known.includes(s) && !s.startsWith('typecheck:'));
@@ -419,6 +464,32 @@ function gateProject(a: Args): ProjectRef | null {
   if (a.values['no-project'] !== true) return findProject(projectOf(a));
   if (projectOf(a)) throw new UsageError('give -p or --no-project, not both');
   return null;
+}
+
+/** True with --quiet or PVE_QUIET. A command that prints JSON is never quiet. */
+const quiet = (a: Args) => (a.values.quiet === true || !!process.env.PVE_QUIET) && a.values.json !== true;
+
+/**
+ * Runs `fn` and holds its lines back. A run that passes prints the lines that name a finding, then the last line. A run that fails prints
+ * every line. Lines on stderr always show.
+ */
+async function quietly(fn: () => Promise<number>): Promise<number> {
+  const log = console.log, held: string[] = [];
+  console.log = (...x: unknown[]) => { held.push(x.map(String).join(' ')); };
+  let code: number | null = null;
+  try {
+    return (code = await fn());
+  } finally {
+    console.log = log;
+    if (code === EXIT.ok) held.splice(0, held.length, ...held.filter((l, i) => i === held.length - 1 || /\b(FAIL|FAILED|DIFFERS|MISSING|CHANGED|OVER BUDGET|warning)\b/.test(l)));
+    for (const l of held) log(l);
+  }
+}
+
+/** The options that main() adds to a command: --quiet to all, --browser to those whose pages run in any browser. */
+function optionsOf(cmd: Command): Opts {
+  if (cmd.raw) return cmd.options ?? {};
+  return { ...cmd.options, ...(cmd.pages && cmd.pages !== 'chrome' ? BROWSER_OPT : {}), ...QUIET_OPT };
 }
 
 /** The options of `gate` that `commit` passes on to its gate. */
@@ -453,10 +524,10 @@ const COMMANDS: Record<string, Command> = {
     async run(a) {
       if (a.positionals.length !== 1) throw new UsageError('aup takes one .aup file');
       const ref = findProject(projectOf(a), undefined, undefined, SONG_FILE);
-      const skip = str(a, 'skip', '').split(',').map((s) => s.trim()).filter(Boolean);
+      const skip = commaList(str(a, 'skip', ''));
       const { out, timeline: t } = await importAup(ref, a.positionals[0]!, skip);
       console.log(JSON.stringify({
-        out: path.relative(ROOT, out).replaceAll('\\', '/'), source: t.source, fps: t.fps, size: t.size, frames: t.frames,
+        out: fromRoot(out), source: t.source, fps: t.fps, size: t.size, frames: t.frames,
         sections: t.sections.length, sprites: t.sprites.length, spriteFiles: new Set(t.sprites.map((s) => s.file)).size,
         texts: t.texts.length, groups: t.groups.length, buffers: t.buffers.length, audio: t.audio.length, skipped: t.skipped,
       }));
@@ -464,6 +535,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   swf: {
+    pages: 'chrome',
     args: 'init <file.swf> | info <file.swf> | import <file.swf> | audio <file.swf> <out.wav> | probe <time|a..b>... | symbols | shots | eject <clip> | oracle <file.swf> | parity <movie>',
     summary: 'read a Flash movie as data: no ActionScript runs and the engine never sees the SWF. init: make projects/<id>/ from the movie: a song folder (the sound stream as the mix, a fixed beat grid at --bpm, no lyrics), the movie folder and one clip that plays it (scene swf, at the movie frame rate). Run Lyric-Sync beatsync on the mix after it for tracked beats and audio features. info: print a JSON summary (stage, fps, frames, characters, sound, the frames to play, the frame scripts read statically). import: write the movie folder video/assets/swf/<name>/ (movie.json, PNG bitmaps, stream.mp3) for the engine player (@pve/engine/swf). audio: write the streamed sound so that it starts at frame --from (default: the first frame to play). probe: the display list of the swf clip at song times as JSON lines, without a browser: depth path (root/12/3), character, kind, name, symbol name, box on the 1920x1080 frame, mask, alpha, filters, fill colours, the text of static text (--depth n opens sprites n levels deep, --step s for ranges). symbols: a contact sheet of the symbols (40 a page, --kinds, --page, --tick) to name them in video/swf/<movie>.names.json. shots: the shots of the one swf clip (cuts where most objects change); --write makes one clip per shot. eject <clip>: write video/scenes/<clip>.ts, a scene that rebuilds the clip from the symbol library with keyframe tracks (plain code to edit), and point the clip at it. oracle <file.swf>: play the movie with the NPAPI Flash plugin in Pale Moon (--browser/PVE_FLASH_BROWSER, --plugins/PVE_FLASH_PLUGINS, outside pve) and write the stage of each tick --from..--to (every --step ticks; every frame still plays) as out/swf-oracle/<name>/<tick>.png with oracle.json; the movie page (swf.html) shows them next to the pve frame. parity <movie>: compare the pve frames with the oracle frames tick by tick (out/swf-parity/: JSON lines and a sheet of the worst ticks; use the --step of the capture). See docs/SWF.md',
     options: {
@@ -517,12 +589,7 @@ const COMMANDS: Record<string, Command> = {
       if (sub === 'probe' && a.positionals.length >= 2) {
         const p = await openProject(projectOf(a));
         const times = expandTimes(p, a.positionals.slice(1), num(a, 'step', 1), 600);
-        let at: [number, number] | undefined;
-        if (typeof a.values.at === 'string') {
-          const v = a.values.at.split(',').map(Number);
-          if (v.length !== 2 || v.some((x) => !Number.isFinite(x))) throw new UsageError('probe: --at takes x,y in 1920x1080 px');
-          at = [v[0]!, v[1]!];
-        }
+        const at = pointOf(a, 'probe: --at takes x,y in 1920x1080 px');
         const rows = swfProbe(p, times, { maxDepth: a.values.depth === undefined ? Infinity : num(a, 'depth', 1), ...(at ? { at } : {}), shapes: a.values.shapes === true });
         for (const row of rows) console.log(JSON.stringify(row));
         return EXIT.ok;
@@ -533,7 +600,7 @@ const COMMANDS: Record<string, Command> = {
         if (!movie) throw new UsageError('symbols: the project has no swf clip; pass --movie');
         const page = num(a, 'page', 0);
         const params = { movie, page, tick: num(a, 'tick', 0), kinds: str(a, 'kinds', 'sprite,shape,morph,text'), names: readSwfNames(p.dir, movie) };
-        const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+        const o = stillOptions(a, p);
         const file = path.resolve(str(a, 'sheet', path.join(p.dir, 'out/swf', `${movie}-symbols-${page}.png`)));
         mkdirSync(path.dirname(file), { recursive: true });
         const info = await withPage(servedId(p), { scale: o.scale, only: 'none' }, async (page) => {
@@ -542,7 +609,7 @@ const COMMANDS: Record<string, Command> = {
           await stills(page, [{ t: BOARD_T0 + 0.5, file }], o);
           return page.evaluate(() => Reflect.get(globalThis, '__pveSwfSymbols') as { total: number; page: number; shown: number[] });
         });
-        console.log(JSON.stringify({ sheet: path.relative(ROOT, file).replaceAll('\\', '/'), page: info.page, pages: Math.ceil(info.total / 40), symbols: info.total, shown: info.shown }));
+        console.log(JSON.stringify({ sheet: fromRoot(file), page: info.page, pages: Math.ceil(info.total / 40), symbols: info.total, shown: info.shown }));
         return EXIT.ok;
       }
       if (sub === 'shots' && a.positionals.length === 1) {
@@ -555,7 +622,7 @@ const COMMANDS: Record<string, Command> = {
       if (sub === 'eject' && file && a.positionals.length === 2) {
         const p = await openProject(projectOf(a));
         const r = swfEject(p, file, a.values.force === true);
-        console.log(JSON.stringify({ scene: path.relative(ROOT, r.file).replaceAll('\\', '/'), layers: r.layers, frames: r.frames, clip: file, ...(r.video ? { video: 'a layer is embedded video: pixels, its picture cannot change' } : {}) }));
+        console.log(JSON.stringify({ scene: fromRoot(r.file), layers: r.layers, frames: r.frames, clip: file, ...(r.video ? { video: 'a layer is embedded video: pixels, its picture cannot change' } : {}) }));
         return EXIT.ok;
       }
       if (sub === 'info' && file && a.positionals.length === 2) {
@@ -567,7 +634,7 @@ const COMMANDS: Record<string, Command> = {
         const name = str(a, 'name', idFromName(path.basename(file)));
         const r = await swfCli(() => importMovie(ref, file, name, num(a, 'video-crf', VIDEO_CRF)));
         console.log(JSON.stringify({
-          out: path.relative(ROOT, r.dir).replaceAll('\\', '/'), stage: [r.doc.stage.width / 20, r.doc.stage.height / 20], fps: r.doc.fps,
+          out: fromRoot(r.dir), stage: [r.doc.stage.width / 20, r.doc.stage.height / 20], fps: r.doc.fps,
           frames: r.doc.root.frames.length, characters: Object.keys(r.doc.characters).length, bitmaps: r.bitmaps, videos: r.videos, bytes: r.bytes,
           stream: !!r.doc.stream, sound: r.sound, ...(r.doc.video ? { video: true } : {}), warnings: r.doc.warnings,
         }));
@@ -576,7 +643,7 @@ const COMMANDS: Record<string, Command> = {
       if (sub === 'audio' && file && out && a.positionals.length === 3) {
         const from = a.values.from === undefined ? undefined : num(a, 'from', 0);
         const r = await swfCli(() => swfAudio(load(file).movie, out, from));
-        console.log(JSON.stringify({ out: path.relative(ROOT, r.out).replaceAll('\\', '/'), fromFrame: r.from, frames: r.frames, streams: r.streams, events: r.events, warnings: r.warnings }));
+        console.log(JSON.stringify({ out: fromRoot(r.out), fromFrame: r.from, frames: r.frames, streams: r.streams, events: r.events, warnings: r.warnings }));
         return EXIT.ok;
       }
       if (sub === 'oracle' && file && a.positionals.length === 2) {
@@ -590,7 +657,7 @@ const COMMANDS: Record<string, Command> = {
           ...(a.values.step !== undefined ? { step: num(a, 'step', 1) } : {}), ...(a.values.quality !== undefined ? { quality: str(a, 'quality', 'high') } : {}),
         }));
         console.log(JSON.stringify({
-          out: path.relative(ROOT, r.dir).replaceAll('\\', '/'), ticks: [r.record.from, r.record.to], frames: r.record.frames.length,
+          out: fromRoot(r.dir), ticks: [r.record.from, r.record.to], frames: r.record.frames.length,
           missing: r.missing.length ? r.missing : undefined, late: r.late,
           next: 'cd app && bunx --bun vite, then open /swf.html and pick View: Side by side',
         }));
@@ -600,12 +667,11 @@ const COMMANDS: Record<string, Command> = {
         const p = await openProject(projectOf(a));
         const renderer = str(a, 'renderer', 'gpu');
         if (renderer !== 'gpu' && renderer !== '2d') throw new UsageError('parity: --renderer is gpu or 2d');
-        const movies = a.positionals.slice(1).flatMap((m) => m.split(',')).map((m) => m.trim()).filter(Boolean);
+        const movies = a.positionals.slice(1).flatMap((m) => commaList(m));
         const against = typeof a.values.against === 'string' ? path.resolve(a.values.against) : undefined;
         const againstDir = against && existsSync(against) && statSync(against).isDirectory();
         if (against && movies.length > 1 && !againstDir) throw new UsageError('parity: with more than one movie, --against takes a folder (<folder>/<movie>-<renderer>.jsonl)');
         const share = num(a, 'share', 0.002);
-        const rel = (f: string) => path.relative(ROOT, f).replaceAll('\\', '/');
         let failed = false;
         for (const movie of movies) {
           const baseFile = against && (againstDir ? path.join(against, `${movie}-${renderer}.jsonl`) : against);
@@ -620,8 +686,8 @@ const COMMANDS: Record<string, Command> = {
           const delta = base && baseFile ? parityDelta(r.rows, base, baseFile, share) : undefined;
           console.log(JSON.stringify({
             movie: r.movie, renderer: r.renderer, ticks: r.ticks, missing: r.missing, wrong: r.wrong.length, mean: +r.mean.toFixed(3),
-            worst: r.worst.map((w) => ({ tick: w.tick, bad: +(w.bad * 100).toFixed(2), box: w.box })), ...(r.masks.length ? { masks: r.masks } : {}), sheet: r.sheet ? rel(r.sheet) : undefined, json: rel(r.json),
-            ...(delta ? { against: { file: rel(delta.against), ticks: delta.ticks, changed: delta.changed, worse: delta.worse.length, better: delta.better.length, newWrong: delta.newWrong, fixed: delta.fixed, meanDelta: +delta.meanDelta.toFixed(4), worseTicks: delta.worse.slice(0, 20) } } : {}),
+            worst: r.worst.map((w) => ({ tick: w.tick, bad: +(w.bad * 100).toFixed(2), box: w.box })), ...(r.masks.length ? { masks: r.masks } : {}), sheet: r.sheet ? fromRoot(r.sheet) : undefined, json: fromRoot(r.json),
+            ...(delta ? { against: { file: fromRoot(delta.against), ticks: delta.ticks, changed: delta.changed, worse: delta.worse.length, better: delta.better.length, newWrong: delta.newWrong, fixed: delta.fixed, meanDelta: +delta.meanDelta.toFixed(4), worseTicks: delta.worse.slice(0, 20) } } : {}),
           }));
           // against a baseline, a regression fails (the wrong ticks of the baseline are known); alone, any wrong tick fails
           failed ||= delta ? delta.worse.length > 0 || delta.newWrong.length > 0 : r.wrong.length > 0;
@@ -708,7 +774,7 @@ const COMMANDS: Record<string, Command> = {
       };
       switch (sub) {
         case 'adopt': {
-          const sets = str(a, 'set', '').split(',').map((s) => s.trim()).filter(Boolean);
+          const sets = commaList(str(a, 'set', ''));
           const added = adoptAssets(ref, sets);
           if (json) print(added);
           else for (const x of added) console.log(`adopted ${x.id.padEnd(28)} ${x.kind.padEnd(7)} ${x.file}`);
@@ -722,7 +788,7 @@ const COMMANDS: Record<string, Command> = {
           const r = addAssets(ref, rest, {
             ...(typeof a.values.id === 'string' ? { id: a.values.id } : {}),
             ...(typeof a.values.bin === 'string' ? { bin: a.values.bin } : {}),
-            tags: str(a, 'tag', '').split(',').map((s) => s.trim()).filter(Boolean),
+            tags: commaList(str(a, 'tag', '')),
             ...(priv ? { private: true } : {}),
             ...(useOf() ? { use: useOf()! } : {}),
             ...(a.values.link === true ? { link: true } : {}),
@@ -740,14 +806,14 @@ const COMMANDS: Record<string, Command> = {
           const pruned = a.values.prune === true ? pruneCache(ref) : [];
           if (json) print({ ...r, pruned });
           else {
-            console.log(`cache: ${r.made.length} file${r.made.length === 1 ? '' : 's'} made, ${r.failed.length} failed${pruned.length ? `, ${pruned.length} folder${pruned.length === 1 ? '' : 's'} pruned` : ''} (${path.relative(process.cwd(), path.join(ref.dir, 'out/cache/assets'))})`);
+            console.log(`cache: ${r.made.length} file${r.made.length === 1 ? '' : 's'} made, ${r.failed.length} failed${pruned.length ? `, ${pruned.length} folder${pruned.length === 1 ? '' : 's'} pruned` : ''} (${fromHere(path.join(ref.dir, 'out/cache/assets'))})`);
             for (const f of r.failed) console.log(`failed ${f.id} ${f.item}: ${f.error}`);
             if (r.unlinked.length) console.log(`linked with no file here: ${r.unlinked.join(', ')} (pve assets relink --search <folder>)`);
           }
           return r.failed.length ? EXIT.error : EXIT.ok;
         }
         case 'relink': {
-          const dirs = str(a, 'search', '').split(',').map((s) => s.trim()).filter(Boolean);
+          const dirs = commaList(str(a, 'search', ''));
           if (!dirs.length || rest.length) throw new UsageError('assets relink takes --search <folder>[,<folder>]');
           const r = relinkAssets(ref, dirs);
           if (json) print(r);
@@ -761,7 +827,7 @@ const COMMANDS: Record<string, Command> = {
         case 'derive': {
           const [id, ...command] = rest;
           if (!id || !command.length) throw new UsageError('assets derive takes <id> --from <ids> --tool <name> --version <v> -- <command...>');
-          const from = str(a, 'from', '').split(',').map((s) => s.trim()).filter(Boolean);
+          const from = commaList(str(a, 'from', ''));
           const tool = str(a, 'tool', ''), version = str(a, 'version', '');
           if (!from.length || !tool || !version) throw new UsageError('assets derive needs --from, --tool and --version');
           show(deriveAsset(ref, id, { from, tool, version, command }));
@@ -888,6 +954,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   track: {
+    pages: 'chrome',
     args: '<footage-id> --name <name> | people <footage-id> [--at s] | sheet <name> <times...> | check <name>',
     summary: 'motion capture from footage (docs/ENGINE.md "Tracks"). <footage-id>: bake the footage asset into the track <name>: decode (ffmpeg), find and follow one person (YOLOX), 133 whole-body points (RTMW) on the GPU (DirectML), fill gaps, smooth, foot contacts, the face, and the pose of each rig (teto, mannequin). Writes video/assets/track/<name>.json and the channels video/assets/<name>.*.f32/f64/u8, registered as derived assets of the footage. Stop the render server first (the models need the GPU memory); run long clips as a job. people: the people of a frame, numbered as --person counts them. sheet: the footage frame with its points next to the video frame at each song time. check: gaps, low-score ranges, front-back flips, contacts',
     options: {
@@ -943,7 +1010,7 @@ const COMMANDS: Record<string, Command> = {
         const p = await openProject(projectOf(a));
         const trk = readTrack(p, rest[0]!);
         const times = expandTimes(p, rest.slice(1), num(a, 'step', 0.5), 48);
-        const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+        const o = stillOptions(a, p);
         const src = path.join(p.dir, 'video/assets', trk.header.source.file), H = 480;
         const items: SheetItem[] = times.map((t) => {
           const ft = trk.footageTime(t), [w, h] = trk.header.source.size, c = trk.contact(t);
@@ -952,7 +1019,7 @@ const COMMANDS: Record<string, Command> = {
         const out = path.resolve(str(a, 'out', path.join(p.dir, 'out/track', `${rest[0]}-sheet.png`)));
         const crop = typeof a.values.crop === 'string' ? cropRect(a.values.crop) : [0, 0, 1920, 1080] as [number, number, number, number];
         await withPage(servedId(p), { scale: o.scale, only: onlyOf(p, times), warm: true }, (page) => trackSheet(page, items, num(a, 'cols', 2), out, o, crop, trk.header.clean.threshold));
-        console.log(`${path.relative(process.cwd(), out)}  (${items.length} tiles)`);
+        console.log(`${fromHere(out)}  (${items.length} tiles)`);
         return EXIT.ok;
       }
       if (rest.length) throw new UsageError('track <footage-id> takes no more arguments');
@@ -974,7 +1041,7 @@ const COMMANDS: Record<string, Command> = {
       const r = await trackBake(ref, sub, {
         name, from: num(a, 'from', 0), to: num(a, 'to', Infinity), person, offset: num(a, 'offset', 0), pose, device, ...(body !== '2d' ? { body3d: body } : {}), ...(face !== 'points' ? { face } : {}),
         threshold: num(a, 'threshold', 0.3), gap: num(a, 'gap', 0.25), smooth: num(a, 'smooth', 0.04),
-        rigs: str(a, 'rigs', Object.keys(MOCAP_RIGS).join(',')).split(',').map((s) => s.trim()).filter(Boolean),
+        rigs: commaList(str(a, 'rigs', Object.keys(MOCAP_RIGS).join(','))),
         command: ['pve', 'track', ...process.argv.slice(3)],
         onProgress: (q) => {
           if (progress) process.stdout.write(`\nPROGRESS: ${JSON.stringify({ ...q, done: q.frame, line: `footage ${q.t.toFixed(2)} s, ${q.fps.toFixed(1)} frames a second` })}\n`);
@@ -996,7 +1063,7 @@ const COMMANDS: Record<string, Command> = {
   },
   models: {
     args: 'list | fetch [id...]',
-    summary: `the ONNX models of pve track (packages/mocap/models.json: source, SHA-256, size, licence, the date the licence was checked). fetch: download the models (all, or the ids) from their source into ${path.relative(ROOT, MODELS_DIR).replaceAll('\\', '/')}/ and check them`,
+    summary: `the ONNX models of pve track (packages/mocap/models.json: source, SHA-256, size, licence, the date the licence was checked). fetch: download the models (all, or the ids) from their source into ${fromRoot(MODELS_DIR)}/ and check them`,
     options: { ...JSON_OPT },
     async run(a) {
       const [sub, ...ids] = a.positionals;
@@ -1071,7 +1138,7 @@ const COMMANDS: Record<string, Command> = {
         return old === text ? EXIT.ok : EXIT.error;
       }
       writeFileSync(file, text);
-      console.log(`${old === text ? 'unchanged' : 'wrote'}  ${path.relative(process.cwd(), file).replaceAll('\\', '/')} (${text.split('\n').length} lines)`);
+      console.log(`${old === text ? 'unchanged' : 'wrote'}  ${fromHere(file).replaceAll('\\', '/')} (${text.split('\n').length} lines)`);
       return EXIT.ok;
     },
   },
@@ -1172,7 +1239,7 @@ const COMMANDS: Record<string, Command> = {
       if (sub !== 'new' || !name || rest.length) throw new UsageError('use: pve scene new <name>');
       const ref = findProject(projectOf(a));
       const file = newScene(ref, name);
-      console.log(`wrote ${path.join(path.relative(process.cwd(), ref.dir), file)}`);
+      console.log(`wrote ${path.join(fromHere(ref.dir), file)}`);
       console.log(`next: set "scene": "${name}" on a clip in video/video.json, then pve check`);
       return EXIT.ok;
     },
@@ -1180,12 +1247,14 @@ const COMMANDS: Record<string, Command> = {
   still: {
     args: '<time|from..to...> | --transition <id> | --note <id...>',
     summary: 'PNG stills at times (seconds or expressions: @marker, lyric:text, clip:id.start, bar:12+2b, f433) or over ranges from..to (at most 240 stills), across an Over transition, or at review notes',
-    review: true,
+    review: true, pages: 'any',
     options: {
       ...PROJECT_OPT, ...SAMPLE_OPT, ...PRECISION_OPT, ...CONSOLE_OPT,
       note: sOpt('review notes (pve notes lists them): ids, a note file id (e866: each of its notes) or globs, comma-separated. One still per note at its time, and a sheet (default <out>/notes_<ids>.png) with a tile per note: the area of the note with --pad px around it, outlined in red'),
       pad: sOpt('with --note: px of the frame around the area of a note (default 64)'),
       before: sOpt('a folder of earlier stills (such as a copy of out/stills): compare each still with the file of the same name there, print the diff line, and write <still>.diff.png (the difference in red). Exit 1 when a still differs'),
+      base: sOpt('a commit, branch or tag (HEAD: without the changes of the work tree): render the same stills with the code of that commit first, into <out>/base-<commit>/, then compare as --before does. The work tree and the index stay as they are'),
+      pair: sOpt('with --base or --before: this PNG file, a sheet with a row for each time: before, after, and the difference in red (--crop shows a part of the frame)'),
       watch: bOpt('after the stills, render them again each time a file of the project video/, the engine or the app changes, until the process is killed (run it as a job: pve job still ... --watch)'),
       out: sOpt('folder of the PNG files (default <project>/out/stills)'),
       step: sOpt('seconds between the stills of a range (default 0.1)'),
@@ -1200,12 +1269,14 @@ const COMMANDS: Record<string, Command> = {
       const tr = typeof a.values.transition === 'string' ? a.values.transition : undefined;
       const noteSel = typeof a.values.note === 'string' ? a.values.note : undefined;
       if (!a.positionals.length && !tr && !noteSel) throw new UsageError('still needs at least one time (or --transition <id>, or --note <id>)');
+      const baseRef = typeof a.values.base === 'string' ? a.values.base : undefined, pairFile = typeof a.values.pair === 'string' ? path.resolve(a.values.pair) : undefined;
+      if (baseRef && a.values.before !== undefined) throw new UsageError('give --base or --before, not both');
+      if (pairFile && !baseRef && a.values.before === undefined) throw new UsageError('--pair needs --base <commit> or --before <folder>');
       useConsole(a);
       const once = async (): Promise<boolean> => {
         const p = await openProject(projectOf(a));
-        const o = { ...sampling(a, '1'), fps: p.resolved.fps };
-        const step = num(a, 'step', 0.1);
-        if (!(step > 0)) throw new UsageError('--step takes a positive number of seconds');
+        const o = stillOptions(a, p);
+        const step = stepOf(a, 0.1);
         const dir = path.resolve(str(a, 'out', path.join(p.dir, 'out/stills')));
         const notes = noteSel ? noteTiles(p, noteSel, num(a, 'pad', 64)) : [];
         const times = [...expandTimes(p, a.positionals, step, 240), ...(tr ? transitionTimes(p, tr, num(a, 'count', 6)) : []), ...notes.map((n) => n.t)];
@@ -1213,14 +1284,28 @@ const COMMANDS: Record<string, Command> = {
         const items = times.map((t) => ({ t, file: figures ? stillFile(dir, t).replace(/\.png$/, '.figures.png') : stillFile(dir, t) }));
         const crop = typeof a.values.crop === 'string' ? cropRect(a.values.crop) : undefined;
         // a default sheet is named by its first time, so two runs at other times do not write the same file
-        const sheetFile = typeof a.values.sheet === 'string' ? path.resolve(a.values.sheet) : crop ? path.join(dir, `sheet_${fileTime(times[0]!)}.png`) : notes.length ? path.join(dir, `notes_${slug(noteSel!)}.png`) : undefined;
+        const sheetFile = typeof a.values.sheet === 'string' ? path.resolve(a.values.sheet) : crop && !pairFile ? path.join(dir, `sheet_${fileTime(times[0]!)}.png`) : notes.length ? path.join(dir, `notes_${slug(noteSel!)}.png`) : undefined;
         const cols = num(a, 'cols', notes.length ? Math.min(3, times.length) : times.length <= 4 ? times.length : 2);
         const precision = hdrOf(a);
+        let before = typeof a.values.before === 'string' ? path.resolve(a.values.before) : undefined;
+        if (baseRef) {
+          const base = await baseTree(baseRef, servedId(p));
+          before = path.join(dir, `base-${base.commit}`);
+          const same = ['samples', 'min-samples', 'max-samples', 'tol', 'refine', 'shutter', 'scale', 'precision'].flatMap((k) => (typeof a.values[k] === 'string' ? [`--${k}`, a.values[k]] : []));
+          const args = ['still', ...times.map(String), '-p', p.id, '--out', before, ...same, ...(figures ? ['--figures'] : []), ...(browserKind() === 'firefox' ? ['--browser', 'firefox'] : [])];
+          await runBase(base.dir, args);
+          if (base.fresh) await runBase(base.dir, args); // (as `again` below: the first run compiled its shaders)
+        }
+        const beforeOf = (file: string) => path.join(before!, path.basename(file));
         // a figure still also gets its record (the figures drawn, the pixels shown), so an empty still says why
         const figs: FigureCallInfo[][] = [];
         let recs: FigureRecord[] = [];
-        const counts = await withPage(servedId(p), { scale: o.scale, only: onlyOf(p, times), hdr: precision, figures, warm: true }, async (page) => {
+        const pageOptions = { scale: o.scale, only: onlyOf(p, times), hdr: precision, figures };
+        const pairs = async (page: Page) => { if (pairFile) await pairSheet(page, items.filter((it) => existsSync(beforeOf(it.file))).map((it) => ({ before: beforeOf(it.file), after: it.file, label: frameLabel(p, it.t) })), pairFile, crop); };
+        let again: typeof items = [];
+        const counts = await withPage(servedId(p), { ...pageOptions, warm: true }, async (page) => {
           const c = await stills(page, items, o, figs);
+          if (before && !figures) again = items.filter((it) => existsSync(beforeOf(it.file)) && diffImages(decodePng(readFileSync(beforeOf(it.file))), decodePng(readFileSync(it.file))).pixels > 0);
           if (figures) {
             recs = items.map((it, i) => ({ t: it.t, figures: figs[i]!, px: figurePx(it.file) }));
             recs.forEach((r, i) => writeFileSync(recordFile(items[i]!.file), JSON.stringify(r) + '\n'));
@@ -1234,27 +1319,32 @@ const COMMANDS: Record<string, Command> = {
             });
             await sheet(page, tiles, cols, sheetFile, o, crop, figures);
           }
+          if (!again.length) await pairs(page);
           return c;
         });
+        // A page that compiles a shader for the first time draws other pixels than a page that takes it from the cache of the browser (seen with
+        // ANGLE over OpenGL): a still that differs renders once more on a new page, and that one counts
+        if (again.length) await withPage(servedId(p), pageOptions, async (page) => { await stills(page, again, o); await pairs(page); });
         let same = true;
-        const before = typeof a.values.before === 'string' ? path.resolve(a.values.before) : undefined;
         items.forEach((it, i) => {
           let cmp = '';
           if (before) {
-            const old = path.join(before, path.basename(it.file));
-            if (!existsSync(old)) cmp = `  before: no ${path.relative(process.cwd(), old)}`;
+            const old = beforeOf(it.file);
+            if (!existsSync(old)) cmp = `  before: no ${fromHere(old)}`;
             else {
               const imA = decodePng(readFileSync(old)), imB = decodePng(readFileSync(it.file));
               const { ok, line } = diffLine(imA, imB, 0, figures);
               same &&= ok;
               const diffFile = it.file.replace(/\.png$/, '.diff.png');
               if (!ok) writeFileSync(diffFile, encodePng(diffPicture(imA, imB)));
-              cmp = `  before: ${line}${ok ? '' : `  ${path.relative(process.cwd(), diffFile)}`}`;
+              cmp = `  before: ${line}${ok ? '' : `  ${fromHere(diffFile)}`}`;
             }
           }
-          console.log(`${path.relative(process.cwd(), it.file)}  ${frameLabel(p, it.t)}  ${counts[i]} sub-frame${counts[i] === 1 ? '' : 's'}${figures ? `  ${figureLine(recs[i]!)}` : ''}${cmp}`);
+          console.log(`${fromHere(it.file)}  ${frameLabel(p, it.t)}  ${counts[i]} sub-frame${counts[i] === 1 ? '' : 's'}${figures ? `  ${figureLine(recs[i]!)}` : ''}${cmp}`);
         });
-        if (sheetFile) console.log(`${path.relative(process.cwd(), sheetFile)}  (${times.length} tiles)`);
+        if (sheetFile) console.log(`${fromHere(sheetFile)}  (${times.length} tiles)`);
+        if (pairFile) console.log(`${fromHere(pairFile)}  (before, after, difference: ${items.length} rows)`);
+        if (quiet(a) && items.length > 1 && !sheetFile && !pairFile) console.log(`${items.length} stills in ${fromHere(dir)}`);
         return same;
       };
       if (!a.values.watch) return (await once()) ? EXIT.ok : EXIT.error;
@@ -1268,7 +1358,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   board: {
-    review: true,
+    review: true, pages: 'any',
     args: '<scene-file>',
     summary: 'one PNG of a scene file under the project folder that video.json does not name (e.g. video/scenes/script-board.ts), an exploratory board: type specimen, layout sketch, contact board of candidates. The scene is added to the page as a one-second clip long after the song. --video makes an MP4 of a board that moves (a lab that compares settings in motion)',
     options: {
@@ -1285,7 +1375,7 @@ const COMMANDS: Record<string, Command> = {
       if (!file || a.positionals.length > 1) throw new UsageError('board takes one scene file under the project folder');
       const p = await openProject(projectOf(a));
       const { abs, rel } = resolveBoardFile(p, file);
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       const id = slug(path.basename(abs, path.extname(abs)));
       if (typeof a.values.video === 'string') {
         const seconds = num(a, 'seconds', 4), fps = o.fps, n = Math.round(seconds * fps);
@@ -1303,9 +1393,9 @@ const COMMANDS: Record<string, Command> = {
           '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
           '-c:v', 'libx264', '-preset', 'slow', '-crf', '14', '-movflags', '+faststart', video,
         ], { stdout: 'ignore', stderr: 'pipe' });
-        if (ff.exitCode !== 0) throw new CliError({ rule: 'board', message: `ffmpeg failed (exit ${ff.exitCode}): ${ff.stderr.toString().trim()}. The frames are in ${path.relative(process.cwd(), dir)}` });
+        if (ff.exitCode !== 0) throw new CliError({ rule: 'board', message: `ffmpeg failed (exit ${ff.exitCode}): ${ff.stderr.toString().trim()}. The frames are in ${fromHere(dir)}` });
         rmSync(dir, { recursive: true });
-        console.log(`${path.relative(process.cwd(), video)}  ${n} frames, ${seconds} s at ${fps} fps`);
+        console.log(`${fromHere(video)}  ${n} frames, ${seconds} s at ${fps} fps`);
         return EXIT.ok;
       }
       if (typeof a.values.sheet === 'string') {
@@ -1317,17 +1407,17 @@ const COMMANDS: Record<string, Command> = {
           await addBoard(page, `/${rel}`, id);
           await sheet(page, tiles, num(a, 'cols', Math.min(3, tiles.length)), sheetFile, o);
         });
-        console.log(`${path.relative(process.cwd(), sheetFile)}  (${tiles.length} tiles)`);
+        console.log(`${fromHere(sheetFile)}  (${tiles.length} tiles)`);
         return EXIT.ok;
       }
       const out = path.resolve(str(a, 'out', path.join(p.dir, 'out/boards', `${id}.png`)));
       const count = await withPage(servedId(p), { scale: o.scale, only: 'none' }, (page) => renderBoard(page, `/${rel}`, id, out, num(a, 'at', 0.5), o));
-      console.log(`${path.relative(process.cwd(), out)}  ${count} sub-frame${count === 1 ? '' : 's'}`);
+      console.log(`${fromHere(out)}  ${count} sub-frame${count === 1 ? '' : 's'}`);
       return EXIT.ok;
     },
   },
   props: {
-    review: true,
+    review: true, pages: 'any',
     args: '<props-file> [model...]',
     summary: 'a contact sheet of the models of a scene module: one row per model, one tile per view (front, back, side, top, wire) under a neutral studio light on a grid, each labelled with its size in metres and its triangles. The file exports a PropTable through propBoard() of @pve/engine/props as its default scene (see docs/ENGINE.md)',
     options: {
@@ -1342,7 +1432,7 @@ const COMMANDS: Record<string, Command> = {
       if (!file) throw new UsageError('props takes a scene module under the project folder, then model names (default all)');
       const p = await openProject(projectOf(a));
       const { abs, rel } = resolveBoardFile(p, file);
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       const id = slug(path.basename(abs, path.extname(abs)));
       const params: Record<string, unknown> = {};
       if (names.length) params.names = names;
@@ -1363,13 +1453,14 @@ const COMMANDS: Record<string, Command> = {
         await sheet(page, tiles, num(a, 'cols', V), sheetFile, o, crop);
         for (const m of info.models) console.log(`${m.name.padEnd(16)} ${m.size.map((s) => s.toFixed(3)).join(' x ')} m  ${Math.round(m.tris)} tris`);
       });
-      console.log(path.relative(process.cwd(), sheetFile));
+      console.log(fromHere(sheetFile));
       return EXIT.ok;
     },
   },
   rig: {
     // regress compares with approved PNGs made on the default backend
     review: (a) => a.positionals[0] !== 'regress',
+    pages: (a) => (a.positionals[0] === 'regress' ? 'chrome' : 'any'),
     args: '<list|show|sweep|matrix|film|check|cost|diff|regress> [pose[@t]...]',
     summary: 'the rig of a 2D figure, through its board (a project module whose default export is rigBoard() of @pve/engine/rig; default video/scenes/rig.ts). list: poses, settings, renderers and regression frames. show <pose[@t]...>: one tile each, bones, joints, body volumes, cloth grids (cloth that cuts a body as red dots) and layers drawn over the figure. sweep <pose[@t]> <key=a..b[:n] | key=a|b|c>: one tile per value. matrix <pose[@t]...> [--turns n] [--renderers a,b]: one sheet of poses x renderers (rows) x turns (columns: yaw 0, 4/n, ... wrapped to -2..2), the faults of each cell at its time ringed and counted. show, sweep and matrix work on the figure alone, outside the video: --set changes any setting (numbers or named choices such as eyes=wide), --focus <joints> zooms each tile on a part (a face, the hands), --renderer picks a renderer of the figure, --debug side|layer|part tints each draw piece by its tag. film --range a..b: the figure as the scenes of the video draw it, one tile per frame, at its place and size on the picture, the frames before it as bones (--onion n) and its faults ringed. check <pose[@t]> [--to t] or check --range a..b: the faults (over-stretched limb, bone length, hand in the body, sole under the ground, joint jump, planted sole that slides, layer flicker, cloth that cuts into a limb) of a pose over time, or of every figure the scenes of the video draw (rigCapture). A step where the whole figure switches (a cut of the shot, or a pose switch where a third of the joints or more jump in two limbs or more) gives no jump and no slide: the check counts these steps on a summary line (--json: switches). cost <pose[@t]>: ms of the draw, JS and raster, and of the parts in rigPart. diff <a> <b>: how far each joint moved. regress [--approve]: render the regression frames that the figure declares (RigFigure.regress) and compare each with <project>/video/rig/approved/<board>/<name>.png (max diff 0; exit 1 on a failure), or write them (--approve). Approve and compare on the same GPU backend (run regress without PVE_ANGLE, as pve golden)',
     options: {
@@ -1423,7 +1514,7 @@ const COMMANDS: Record<string, Command> = {
       const look = { ...(debug ? { debug: debug as RigDebug } : {}), ...(typeof a.values.renderer === 'string' ? { renderer: a.values.renderer } : {}) };
       if (sub === 'matrix') {
         if (!rest.length) throw new UsageError('rig matrix takes poses: name or name@seconds');
-        const turns = num(a, 'turns', 1), rs = typeof a.values.renderers === 'string' ? a.values.renderers.split(',').map((s) => s.trim()).filter(Boolean) : [undefined];
+        const turns = num(a, 'turns', 1), rs = typeof a.values.renderers === 'string' ? commaList(a.values.renderers) : [undefined];
         if (!Number.isInteger(turns) || turns < 1) throw new UsageError('--turns takes a whole number of 1 or more');
         // yaw k * 4 / n, wrapped to -2..2: 0 front, 1 side, 2 back, -1 the other side
         const yaws = turns === 1 ? [undefined] : Array.from({ length: turns }, (_, k) => { const y = (k * 4) / turns; return +(y > 2 ? y - 4 : y).toFixed(4); });
@@ -1435,7 +1526,7 @@ const COMMANDS: Record<string, Command> = {
         mkdirSync(path.dirname(out), { recursive: true });
         const faults = await page((pg) => rigMatrix(pg, src, id, tiles, yaws.length, out, o));
         if (json) print(tiles.map((tl, i) => ({ tile: tl, faults: faults[i] })));
-        else console.log(`${tiles.length} cells, ${faults.filter((f) => f.length).length} with faults (${faults.reduce((k, f) => k + f.length, 0)} faults)\n${path.relative(process.cwd(), out)}`);
+        else console.log(`${tiles.length} cells, ${faults.filter((f) => f.length).length} with faults (${faults.reduce((k, f) => k + f.length, 0)} faults)\n${fromHere(out)}`);
         return EXIT.ok;
       }
       if (sub === 'regress') {
@@ -1447,7 +1538,7 @@ const COMMANDS: Record<string, Command> = {
         if (json) print(rows);
         else {
           console.log(table(rows.map((r) => [r.name, r.status, r.maxDiff < 0 ? '-' : String(r.maxDiff), r.pixels < 0 ? '-' : String(r.pixels)]), ['frame', 'status', 'max diff', 'px']));
-          console.log(`${path.relative(process.cwd(), dir)}: ${approve ? `${rows.length} approved` : rows.every((r) => r.status === 'ok') ? 'regress: pass' : 'regress: FAIL'}`);
+          console.log(`${fromHere(dir)}: ${approve ? `${rows.length} approved` : rows.every((r) => r.status === 'ok') ? 'regress: pass' : 'regress: FAIL'}`);
         }
         return approve || rows.every((r) => r.status === 'ok') ? EXIT.ok : EXIT.error;
       }
@@ -1461,7 +1552,7 @@ const COMMANDS: Record<string, Command> = {
           const base = parseSpec(rest[0]!, set), sw = parseSweep(rest[1]!);
           specs = sw.values.map((v) => ({ ...base, set: [...set, [sw.key, v] as [string, RigValue]] }));
         }
-        const focus = typeof a.values.focus === 'string' ? a.values.focus.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+        const focus = typeof a.values.focus === 'string' ? commaList(a.values.focus) : undefined;
         const tiles: RigTile[] = specs.map((s) => ({ ...s, ...look, overlay: a.values.clean !== true, ...(focus ? { focus, pad: num(a, 'pad', 120) } : {}) }));
         const out = outFile(sub === 'show' ? `show_${rest.join('_')}` : `sweep_${rest.join('_')}`);
         mkdirSync(path.dirname(out), { recursive: true });
@@ -1470,7 +1561,7 @@ const COMMANDS: Record<string, Command> = {
           return json ? pg.evaluate((ss) => ss.map((s) => (window as unknown as { __pveRig: RigApi }).__pveRig.numbers(s)), specs) : null;
         });
         if (nums) print(specs.map((s, i) => ({ spec: s, probe: nums[i] })));
-        console.log(path.relative(process.cwd(), out));
+        console.log(fromHere(out));
         return EXIT.ok;
       }
       if (sub === 'film') {
@@ -1486,7 +1577,7 @@ const COMMANDS: Record<string, Command> = {
         if (json) print(r);
         else {
           console.log(`${r.track}: ${times.length} frames, ${r.faults} fault(s)${r.tracks.length > 1 ? `  (figures: ${r.tracks.map((x) => `${x.name} ${x.frames}`).join(', ')})` : ''}`);
-          console.log(path.relative(process.cwd(), out));
+          console.log(fromHere(out));
         }
         return EXIT.ok;
       }
@@ -1545,19 +1636,19 @@ const COMMANDS: Record<string, Command> = {
       const ref = { dir: p.dir, id: p.id };
       const file = path.join(ref.dir, 'site/subtitles.json');
       if (!existsSync(file)) {
-        console.log(`${path.relative(process.cwd(), file)} is missing; generating site data...`);
+        console.log(`${fromHere(file)} is missing; generating site data...`);
         const r = Bun.spawnSync(['bun', 'app/scripts/site-data.ts', ref.id, '--keep-audio'], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' });
         if (!existsSync(file)) {
-          throw new CliError({ rule: 'subs', message: `${path.relative(process.cwd(), file)} does not exist and could not be generated:\n${r.stderr.toString().trim()}`, fix: 'run bun app/scripts/site-data.ts <project>' });
+          throw new CliError({ rule: 'subs', message: `${fromHere(file)} does not exist and could not be generated:\n${r.stderr.toString().trim()}`, fix: 'run bun app/scripts/site-data.ts <project>' });
         }
       }
       const subs = JSON.parse(readFileSync(file, 'utf8')) as Subtitles;
       const have = languages(subs);
-      const langs = str(a, 'lang', have.join(',')).split(',').map((s) => s.trim()).filter(Boolean);
+      const langs = commaList(str(a, 'lang', have.join(',')));
       const bad = langs.filter((l) => !have.includes(l));
       if (bad.length) throw new UsageError(`no ${bad.join(', ')} subtitles in this project (languages: ${have.join(', ') || 'none'})`);
       const rawFmt = str(a, 'format', 'ttml');
-      const fmts = (rawFmt === 'all' ? [...SUB_FORMATS] : rawFmt.split(',').map((s) => s.trim()).filter(Boolean)) as Format[];
+      const fmts = (rawFmt === 'all' ? [...SUB_FORMATS] : commaList(rawFmt)) as Format[];
       for (const fmt of fmts) {
         if (!(SUB_FORMATS as readonly string[]).includes(fmt)) throw new UsageError(`--format is ttml, srt, ass, ytt or all (got '${fmt}')`);
       }
@@ -1568,14 +1659,14 @@ const COMMANDS: Record<string, Command> = {
           const cs = cues(subs, lang, p.resolved.duration);
           const out = path.join(dir, `${ref.id}.${lang}.${format}`);
           writeFileSync(out, render(cs, format, lang));
-          console.log(`${path.relative(process.cwd(), out)}  ${cs.length} cues  ${fmtTime(cs[0]?.start ?? 0)} - ${fmtTime(cs[cs.length - 1]?.end ?? 0)}`);
+          console.log(`${fromHere(out)}  ${cs.length} cues  ${fmtTime(cs[0]?.start ?? 0)} - ${fmtTime(cs[cs.length - 1]?.end ?? 0)}`);
         }
       }
       return EXIT.ok;
     },
   },
   look: {
-    review: true,
+    review: true, pages: 'any',
     args: '[clip...|clips|cuts|from..to...] | --transition <id>',
     summary: 'contact sheet of real frames with time, clip and bar.beat on each tile: the whole song, the named clips, `clips` (one tile per clip), `cuts` (both sides of every cut), times and ranges from..to (a time gives one tile, a range gives tiles spread over it), or an Over transition',
     options: {
@@ -1588,7 +1679,7 @@ const COMMANDS: Record<string, Command> = {
     },
     async run(a) {
       const p = await openProject(projectOf(a));
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       const keyword = a.positionals.length === 1 ? a.positionals[0] : undefined;
       const n = num(a, 'n', keyword === 'clips' ? 1 : 12), cols = num(a, 'cols', 4);
       const clips = p.resolved.clips;
@@ -1606,15 +1697,13 @@ const COMMANDS: Record<string, Command> = {
         tiles = perClip(clips);
         label = 'clips';
       } else if (tr || a.positionals.some((x) => x.includes('..') || !clips.some((c) => c.id === x))) {
-        const step = a.values.step === undefined ? undefined : num(a, 'step', 0);
-        if (step !== undefined && !(step > 0)) throw new UsageError('--step takes a positive number of seconds');
+        const step = a.values.step === undefined ? undefined : stepOf(a, 0);
         const times = [...expandTimes(p, a.positionals, step ?? { n }, 240), ...(tr ? transitionTimes(p, tr, n) : [])];
         tiles = times.map((t) => ({ t, label: frameLabel(p, t) }));
         label = tr ? `transition-${tr}` : a.positionals.join('+');
         only = onlyOf(p, times);
       } else if (a.positionals.length) {
-        const unknown = a.positionals.filter((id) => !clips.some((c) => c.id === id));
-        if (unknown.length) throw new UsageError(`no clip ${unknown.join(', ')}. Clips: ${clips.map((c) => c.id).join(', ')}`);
+        needClips(clips, a.positionals);
         tiles = perClip(a.positionals.map((id) => clips.find((x) => x.id === id)!));
         label = a.positionals.join('+');
         only = a.positionals.join(',');
@@ -1625,12 +1714,12 @@ const COMMANDS: Record<string, Command> = {
       }
       const out = path.resolve(str(a, 'out', path.join(p.dir, `out/look/${slug(label)}.png`)));
       await withPage(servedId(p), { scale: o.scale, only, warm: true }, (page) => sheet(page, tiles, cols, out, o));
-      console.log(`${path.relative(process.cwd(), out)}  (${tiles.length} tiles)`);
+      console.log(`${fromHere(out)}  (${tiles.length} tiles)`);
       return EXIT.ok;
     },
   },
   probe: {
-    review: true,
+    review: true, pages: 'any',
     args: '<time|from..to...> | --lyrics <clip...>',
     summary: 'named objects (scenes call mark from @pve/engine/marks): list them at times, track one, or crop a fixed box; check that sung syllables are on screen; report cameras and metrics per frame',
     options: {
@@ -1650,13 +1739,12 @@ const COMMANDS: Record<string, Command> = {
     async run(a) {
       useConsole(a);
       const p = await openProject(projectOf(a));
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       if (!a.positionals.length) throw new UsageError(a.values.lyrics ? 'probe --lyrics needs clip ids' : 'probe needs at least one time (or from..to)');
       const clips = p.resolved.clips;
 
       if (a.values.lyrics) {
-        const unknown = a.positionals.filter((id) => !clips.some((c) => c.id === id));
-        if (unknown.length) throw new UsageError(`no clip ${unknown.join(', ')}. Clips: ${clips.map((c) => c.id).join(', ')}`);
+        needClips(clips, a.positionals);
         let ghost = 0, noFrame = 0;
         const items = a.positionals.flatMap((id) => {
           const c = clips.find((x) => x.id === id)!;
@@ -1677,8 +1765,7 @@ const COMMANDS: Record<string, Command> = {
         return bad.length ? EXIT.error : EXIT.ok;
       }
 
-      const step = num(a, 'step', 1 / p.resolved.fps);
-      if (!(step > 0)) throw new UsageError('--step takes a positive number of seconds');
+      const step = stepOf(a, 1 / p.resolved.fps);
       const times = expandTimes(p, a.positionals, step);
       const only = onlyOf(p, times);
 
@@ -1776,14 +1863,14 @@ const COMMANDS: Record<string, Command> = {
         if (a.values.json) print({ out, rows });
         else {
           console.log(table(rows.map((r) => [fmtTime(r.t), clipAt(p, r.t)?.id ?? '-', r.n === null ? '' : String(r.n), ...(r.box ? r.box.map((v) => v.toFixed(1)) : ['-', '-', '-', '-']), r.dx === null ? '' : r.dx.toFixed(1), r.dy === null ? '' : r.dy.toFixed(1), r.box ? frameState(r.box) : 'none']), ['time', 'clip', 'n', 'x', 'y', 'w', 'h', 'dx', 'dy', 'frame']));
-          console.log(path.relative(process.cwd(), out));
+          console.log(fromHere(out));
         }
       });
       return EXIT.ok;
     },
   },
   motion: {
-    review: true,
+    review: true, pages: 'any',
     args: '<from..to...>',
     summary: 'motion graphs: render each frame of a range and draw how one thing moves, under the music. Without --of: list the things that move in the range (the camera of the picture, each camera, each marked object, each metric) and what each stem of the song does there. With --of: one PNG with a panel per channel: the value (left axis), its rate of change per second (right axis), the clips, the bars, camera switches and jumps (a step that stands out of its neighbours); audio lanes (env:, onset:, stems) on the same time axis. Read the PNG to judge easing, overshoot, stops and pops, and whether the picture moves with the music',
     options: {
@@ -1796,12 +1883,11 @@ const COMMANDS: Record<string, Command> = {
     },
     async run(a) {
       const p = await openProject(projectOf(a));
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       if (!a.positionals.some((x) => x.includes('..'))) throw new UsageError('motion needs a range: from..to (both ends can be expressions)');
-      const step = num(a, 'step', 1 / p.resolved.fps);
-      if (!(step > 0)) throw new UsageError('--step takes a positive number of seconds');
+      const step = stepOf(a, 1 / p.resolved.fps);
       const times = expandTimes(p, a.positionals, step, 600);
-      const sels = str(a, 'of', '').split(',').map((s) => s.trim()).filter(Boolean);
+      const sels = commaList(str(a, 'of', ''));
       const t0 = times[0]!, t1 = times[times.length - 1]!;
       // audio selectors read generated/features.json (no frames needed); the others read the rendered frames
       const feats = p.song.features as unknown as FeatureData;
@@ -1815,7 +1901,7 @@ const COMMANDS: Record<string, Command> = {
       const wantCams = !sels.length || frameSels.some((s) => s === 'cam' || s.startsWith('cam:'));
       const range = `${fmtTime(t0)}..${fmtTime(t1)}`;
       const unitOf = (u: string) => (u ? ` ${u}` : '');
-      const pick = str(a, 'channels', '').split(',').map((s) => s.trim()).filter(Boolean);
+      const pick = commaList(str(a, 'channels', ''));
       const out = path.resolve(str(a, 'out', path.join(p.dir, `out/motion/${slug(sels.join('+'))}_${fileTime(t0)}.png`)));
       // one page renders the frames and then draws the graph
       const { frames, tracks } = await withPage(servedId(p), { scale: o.scale, only: onlyOf(p, times), warm: true }, async (page) => {
@@ -1874,11 +1960,12 @@ const COMMANDS: Record<string, Command> = {
           return [c.name, c.unit, `${f(s.min)} .. ${f(s.max)}`, `${f(s.peak)}${unitOf(c.unit)}/s`, fmtTime(s.peakAt), s.jumps.length ? `${s.jumps.length}: ${s.jumps.slice(0, 4).map(fmtTime).join(' ')}${s.jumps.length > 4 ? ' …' : ''}` : ''];
         }), ['channel', 'unit', 'min .. max', 'peak d/dt', 'at', 'jumps']));
       }
-      console.log(path.relative(process.cwd(), out));
+      console.log(fromHere(out));
       return EXIT.ok;
     },
   },
   bench: {
+    pages: 'any',
     args: '[clip...|effect...]',
     summary: `GPU benchmarks: every effect and clip, or the named clips and effects; prints scene cost against the ${(1000 / 60).toFixed(1)} ms preview budget; appends to out/bench/results.jsonl (local), or with --record to the tracked bench/results.jsonl`,
     options: {
@@ -1926,6 +2013,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   perf: {
+    pages: 'any',
     args: '[clip...]',
     summary: 'real-time playback: plays the clips (all without names) one frame per animation frame, as the live preview does, with the software 2D canvas of every headless render; prints the CPU time of each render, the interval between frames, frames that missed a display refresh and the fps reached',
     options: {
@@ -1939,12 +2027,13 @@ const COMMANDS: Record<string, Command> = {
       draws: bOpt('add, per frame, the render calls, the draw calls (and those into shadow maps) and the program lookups of three by cause (lightsStateVersion: the set of lights changed between two renders; instancing: one material drew a mesh and an instanced mesh in turn). Also lists the programs that a frame of the walk compiled or used for the first time (the GPU links a program at its first draw), each with its material and the source files of the call: warm these at load. The counters cost time: do not read times from such a run'),
       frames: bOpt('list every frame'),
       slow: sOpt('list only the frames whose CPU time or interval is at least this many ms'),
+      runs: sOpt('play the clips n times: each frame counts with its median over the runs'),
+      base: sOpt('a commit, branch or tag: play it with the code of that commit too, in turn with the runs of the work tree (--runs, default 3), and print both with the change'),
     },
     async run(a) {
       const p = await openProject(projectOf(a));
       const all = p.resolved.clips;
-      const unknown = a.positionals.filter((id) => !all.some((c) => c.id === id));
-      if (unknown.length) throw new UsageError(`no clip ${unknown.join(', ')}. Clips: ${all.map((c) => c.id).join(', ')}`);
+      needClips(all, a.positionals);
       const fromTime = a.values.from !== undefined ? timeOf(p, str(a, 'from', '0')) : undefined;
       const toTime = a.values.to !== undefined ? timeOf(p, str(a, 'to', 'end')) : undefined;
       const selected = a.positionals.length ? all.filter((c) => a.positionals.includes(c.id)) : all;
@@ -1955,11 +2044,29 @@ const COMMANDS: Record<string, Command> = {
       }).filter((c) => c.end > c.start);
       if (!clips.length) throw new UsageError(`no clip active in range ${fromTime ?? 0}..${toTime ?? 'end'}`);
       const showFrames = a.values.frames === true || a.values.slow !== undefined;
-      const res = await runPerf({
+      if (a.values.profile === true && browserKind() === 'firefox') throw new UsageError('--profile uses the profiler of Chrome');
+      const perfOptions = {
         project: servedId(p), clips, fps: p.resolved.fps, step: num(a, 'step', 1),
         profile: a.values.profile === true, gpuCanvas: a.values['gpu-canvas'] === true, draws: a.values.draws === true,
         frames: showFrames, ...(a.values.top !== undefined ? { top: num(a, 'top', 15) } : {}),
-      });
+      };
+      if (a.values.runs !== undefined || typeof a.values.base === 'string') {
+        const runs = num(a, 'runs', 3);
+        if (!Number.isInteger(runs) || runs < 1) throw new UsageError('--runs takes a whole number of at least 1');
+        if (perfOptions.profile || perfOptions.draws || showFrames) throw new UsageError('--runs and --base go without --profile, --draws, --frames and --slow');
+        const base = typeof a.values.base === 'string' ? await baseTree(a.values.base, servedId(p)) : undefined;
+        const r = await perfRuns(perfOptions, runs, base?.dir, (l) => console.error(l));
+        if (a.values.json) { print({ ...r, ...(base ? { baseCommit: base.commit } : {}) }); return EXIT.ok; }
+        const f = (s: { median: number; p90: number; max: number }) => `${s.median.toFixed(2)} / ${s.p90.toFixed(2)} / ${s.max.toFixed(1)}`;
+        const pct = (now: number, old: number) => (old > 0 ? `${now >= old ? '+' : ''}${((100 * (now - old)) / old).toFixed(1)} %` : '-');
+        console.log(table(r.now.map((x, i) => {
+          const b = r.base?.[i];
+          return [x.clip, String(x.frames), f(x.cpu), ...(b ? [f(b.cpu), pct(x.cpu.median, b.cpu.median)] : []), String(x.missed), ...(b ? [String(b.missed)] : []), x.slowest.map((q) => `${fmtTime(q.t)} ${q.cpu.toFixed(1)}`).join(', ')];
+        }), ['clip', 'frames', 'cpu med/p90/max', ...(base ? [`cpu at ${base.commit}`, 'median'] : []), 'missed', ...(base ? [`missed at ${base.commit}`] : []), 'slowest frames']));
+        console.log(`ms, the median of ${runs} run${runs === 1 ? '' : 's'} for each frame; display refresh ${r.refreshMs} ms; ${browserKind()}`);
+        return EXIT.ok;
+      }
+      const res = await runPerf(perfOptions);
       if (a.values.json) print(res);
       else {
         const f = (s: { median: number; p90: number; max: number }) => `${s.median.toFixed(1)} / ${s.p90.toFixed(1)} / ${s.max.toFixed(1)}`;
@@ -1991,6 +2098,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   live: {
+    pages: 'any',
     args: '[time...]',
     summary: 'the cost of the studio as a person sees it: loads the studio page (every clip, timeline, transport, panes) in a headed Chrome with the GPU 2D canvas, plays from each time (default: the start of each clip) and prints the profile of its performance pane (fps, frame time, JS of the render, WebGL GPU time, JS self and total time; saved to <project>/out/perf/). Use it when the studio plays slower than pve perf says',
     options: {
@@ -2010,6 +2118,7 @@ const COMMANDS: Record<string, Command> = {
       const times = a.positionals.length ? a.positionals.map((s) => timeOf(p, s)) : p.resolved.clips.map((c) => c.start + 0.5);
       const seconds = num(a, 'seconds', 5);
       if (!(seconds > 0)) throw new UsageError('--seconds takes a number over 0');
+      if (browserKind() === 'firefox') for (const k of ['trace', 'paint', 'angle', 'flags']) if (a.values[k] !== undefined) throw new UsageError(`--${k} is an option of Chrome`);
       const runs = await runLive({
         project: servedId(p), times, seconds, angle: liveAngle(typeof a.values.angle === 'string' ? a.values.angle : undefined),
         headless: a.values.headless === true, url: typeof a.values.url === 'string' ? a.values.url : undefined,
@@ -2021,6 +2130,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   render: {
+    pages: 'any',
     args: '',
     summary: 'MP4 or WebM of a range or the whole video: lossless segments per clip first, then one encode (H.264 with NVENC on the GPU by default); writes frames.jsonl and a render record (out/bench/results.jsonl)',
     options: {
@@ -2053,13 +2163,13 @@ const COMMANDS: Record<string, Command> = {
     async run(a) {
       const p = await openProject(projectOf(a));
       const id = servedId(p);
-      const o = sampling(a, '1');
+      const o = sampling(a);
       const ranged = a.values.from !== undefined || a.values.to !== undefined;
       const fromExpr = str(a, 'from', '0'), toExpr = str(a, 'to', 'end');
       const defaultName = ranged ? `${fromExpr}_${toExpr}` : renderName(o.scale);
       const name = slug(str(a, 'name', defaultName));
       const dir = path.join(p.dir, 'out/render', name);
-      const redo = typeof a.values.clips === 'string' ? a.values.clips.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+      const redo = typeof a.values.clips === 'string' ? commaList(a.values.clips) : undefined;
       const mode = redo ? 'clips' : a.values.resume ? 'resume' : 'new';
       if (redo && a.values.resume) throw new UsageError('give --clips or --resume, not both');
       const segCodec = str(a, 'segment-codec', 'ffv1') as SegmentCodec;
@@ -2086,7 +2196,7 @@ const COMMANDS: Record<string, Command> = {
         } finally {
           rmSync(withThumb, { force: true });
         }
-        console.log(`replaced frame 0 with ${path.relative(process.cwd(), path.resolve(thumb))}`);
+        console.log(`replaced frame 0 with ${fromHere(path.resolve(thumb))}`);
       } : undefined;
       const encode = { mix: a.values.noaudio ? null : p.song.prompt.mixPath, encoder, quality: a.values.quality as string | undefined, preset: a.values.preset as string | undefined, x264: a.values.x264 as string | undefined, out: typeof a.values.out === 'string' ? path.resolve(a.values.out) : undefined, finish } as const;
       const root = typeof a.values.frames === 'string' ? a.values.frames : process.env.PVE_FRAMES;
@@ -2145,9 +2255,9 @@ const COMMANDS: Record<string, Command> = {
         process.stdout.write(`\nPROGRESS: ${JSON.stringify({ status: 'encoding' })}\n`);
       }
       const e = encodeVideo(dir, framesDir, encode);
-      console.log(`\nwrote ${path.relative(process.cwd(), e.out)} (encode ${e.seconds.toFixed(1)} s)`);
+      console.log(`\nwrote ${fromHere(e.out)} (encode ${e.seconds.toFixed(1)} s)`);
       if (a.values['progress-json']) {
-        process.stdout.write(`\nPROGRESS: ${JSON.stringify({ status: 'complete', outputFile: path.relative(process.cwd(), e.out) })}\n`);
+        process.stdout.write(`\nPROGRESS: ${JSON.stringify({ status: 'complete', outputFile: fromHere(e.out) })}\n`);
       }
       return EXIT.ok;
     },
@@ -2185,7 +2295,7 @@ const COMMANDS: Record<string, Command> = {
       // the check: size, duration against the input, the codecs
       const src = probeVideo(video), got = probeVideo(out);
       const ok = Math.abs(got.duration - src.duration) <= 0.05 && (!scale || (got.width === scale[0] && got.height === scale[1])) && got.audio === src.audio;
-      console.log(`wrote ${path.relative(process.cwd(), out)}: ${got.width}x${got.height} ${got.video}, ${got.duration.toFixed(3)} s (input ${src.duration.toFixed(3)} s), audio ${got.audio ?? 'none'}${ok ? '  ok' : '  FAIL'}`);
+      console.log(`wrote ${fromHere(out)}: ${got.width}x${got.height} ${got.video}, ${got.duration.toFixed(3)} s (input ${src.duration.toFixed(3)} s), audio ${got.audio ?? 'none'}${ok ? '  ok' : '  FAIL'}`);
       return ok ? EXIT.ok : EXIT.error;
     },
   },
@@ -2204,21 +2314,90 @@ const COMMANDS: Record<string, Command> = {
       force: bOpt('push over an existing --branch'),
       title: sOpt('the commit and pull request title (default "<id>: publish")'),
       'no-gate': bOpt('skip the gate'),
+      'no-project': bOpt('engine, app, CLI or docs work without a video: only the gate and the commit (the tree of HEAD on origin/<base>), with -m. Needs --branch or --direct'),
+      message: { type: 'string', short: 'm', desc: 'with --no-project: the commit message, its first line is the title' },
+      each: bOpt('with --no-project: not one commit but one for each commit of this branch after the last one that has the files of origin/<base>, each with its own message'),
+      direct: bOpt('with --no-project: push to --base itself, no pull request. Only when the human asks for it'),
+      'allow-private': bOpt('push although an added line holds a machine path or a word of .pveprivate (the check prints the lines)'),
+      wait: bOpt('after the push: wait for the workflow runs of the commit, and fail when one fails'),
     },
     async run(a) {
       if (a.positionals.length) throw new UsageError('publish takes no arguments');
+      const log = (l: string) => console.log(l), allowPrivate = a.values['allow-private'] === true, pushes = a.values.push === true || a.values.pr === true;
+      if (a.values.wait && !pushes) throw new UsageError('--wait needs --push or --pr');
+      if (a.values['no-project']) {
+        if (projectOf(a)) throw new UsageError('give -p or --no-project, not both');
+        const base = str(a, 'base', 'main'), direct = a.values.direct === true, message = str(a, 'message', ''), each = a.values.each === true;
+        if (direct === (typeof a.values.branch === 'string')) throw new UsageError('--no-project takes --branch <name> or --direct');
+        if (direct && a.values.pr) throw new UsageError('--direct makes no pull request');
+        if (direct && a.values.force) throw new UsageError('--direct never pushes with --force');
+        if (!message && (!each || a.values.pr)) throw new UsageError('--no-project takes the commit message with -m');
+        if (!a.values['no-gate']) {
+          const report = await runGate(null, gateOptions(a), porcelain());
+          console.log(formatGate(null, report));
+          if (!report.ok) return EXIT.error;
+        }
+        const branch = direct ? base : str(a, 'branch', '');
+        const commit = squash({ base, branch, message, each, push: pushes, force: a.values.force === true, allowPrivate, log });
+        const [title, ...body] = message.split('\n');
+        if (a.values.pr) openPr({ base, branch, title: title!, body: body.join('\n').trim() || title!, log });
+        if (a.values.wait) await waitRuns(commit, log);
+        return EXIT.ok;
+      }
+      for (const k of ['message', 'each', 'direct']) if (a.values[k] !== undefined) throw new UsageError(`--${k} goes with --no-project`);
       const ref = findProject(projectOf(a));
       if (!a.values['no-gate']) {
         const report = await runGate(ref, gateOptions(a), porcelain());
         console.log(formatGate(ref, report));
         if (!report.ok) return EXIT.error;
       }
-      publish(ref, {
+      const { commit } = publish(ref, {
         data: a.values['no-data'] !== true, keepAudio: a.values['keep-audio'] === true, upload: a.values.upload === true,
         push: a.values.push === true, pr: a.values.pr === true, base: str(a, 'base', 'main'), branch: str(a, 'branch', `release/${ref.id}`),
-        force: a.values.force === true, title: str(a, 'title', `${ref.id}: publish`), log: (l) => console.log(l),
+        force: a.values.force === true, allowPrivate, title: str(a, 'title', `${ref.id}: publish`), log,
       });
+      if (a.values.wait) await waitRuns(commit, log);
       return EXIT.ok;
+    },
+  },
+  site: {
+    args: 'check [id...]',
+    summary: 'check that a video plays on the web player: opens it in headless Chrome and in Firefox (when there is one), presses Play, and fails on a page error, a failed request or a clock that stands. Writes a screenshot to out/site-check/. Default: the live site',
+    options: {
+      ...PROJECT_OPT, ...JSON_OPT,
+      url: sOpt(`another player, such as a local bun run site:preview (http://localhost:4173/). Default ${SITE_URL}`),
+      at: sOpt('seconds of the song where the player starts (default 0)'),
+      seconds: sOpt('seconds of playback between the two reads of the clock (default 4)'),
+      browser: sOpt('only this browser: chrome or firefox (default both)'),
+    },
+    async run(a) {
+      const [sub, ...ids] = a.positionals;
+      if (sub !== 'check') throw new UsageError('site takes check [id...]');
+      if (!ids.length) ids.push(findProject(projectOf(a)).id);
+      if (typeof a.values.browser === 'string') process.env.PVE_BROWSER = a.values.browser;
+      const named = !!process.env.PVE_BROWSER;
+      const kinds = named ? [browserKind()] : (['chrome', ...(hasFirefox() ? ['firefox' as const] : [])] as const);
+      if (!named && kinds.length === 1) console.error('note: no Firefox found (PVE_FIREFOX), only Chrome checks the player');
+      let ok = true;
+      for (const id of ids) for (const kind of kinds) {
+        const r = await checkSite(id, { url: str(a, 'url', SITE_URL), at: num(a, 'at', 0), kind, seconds: num(a, 'seconds', 4) });
+        ok &&= r.ok;
+        if (a.values.json) console.log(JSON.stringify({ id, ...r, shot: fromHere(r.shot) }));
+        else console.log([`${r.ok ? 'ok  ' : 'FAIL'}  ${id}  ${r.browser}  clock ${r.clock.join(' -> ')}  ${fromHere(r.shot)}`, ...r.faults.slice(0, 12).map((f) => `      ${f}`)].join('\n'));
+      }
+      return ok ? EXIT.ok : EXIT.error;
+    },
+  },
+  run: {
+    args: '<script.ts> [args...]',
+    summary: 'run a small script against a project: its default export gets { project, film, roll, at, args } (types: ScriptContext of @pve/cli/run). film(times) and roll(times, got) are the pictures of a video of dots without a browser, at(expression) is a time in seconds. The script can be anywhere (.scratch/ too): imports of @pve/engine, @pve/core and three resolve, so it does not have to stand in video/',
+    options: { ...PROJECT_OPT },
+    async run(a) {
+      const [file, ...args] = a.positionals;
+      if (!file) throw new UsageError('run takes a script file');
+      if (!existsSync(file)) throw new UsageError(`file not found: ${file}`);
+      const { runScript } = await import('./run');
+      return runScript(path.resolve(file), await openProject(projectOf(a)), args);
     },
   },
   doc: {
@@ -2239,7 +2418,7 @@ const COMMANDS: Record<string, Command> = {
       if (sub === 'dossier' && !files.length) {
         const p = await openProject(projectOf(a));
         const dir = path.resolve(str(a, 'out', path.join(ROOT, '.scratch', p.id, 'making-of')));
-        for (const f of writeDossier(p, dir)) console.log(`${path.relative(process.cwd(), f)}  ${readFileSync(f, 'utf8').split('\n').length} lines`);
+        for (const f of writeDossier(p, dir)) console.log(`${fromHere(f)}  ${readFileSync(f, 'utf8').split('\n').length} lines`);
         return EXIT.ok;
       }
       throw new UsageError('doc takes lint [file.md...] or dossier');
@@ -2253,6 +2432,7 @@ const COMMANDS: Record<string, Command> = {
       'all-projects': bOpt('every project of projects/, not one'),
       kinds: sOpt(`the kinds, comma-separated (default ${DEFAULT_KINDS.join(',')})`),
       older: sOpt('only items last changed more than this long ago: 7d, 12h (default 0: all)'),
+      keep: sOpt('names or globs of entries that stay, comma-separated (such as covers*.png,refs)'),
       dry: bOpt('print what would move, move nothing'),
     },
     async run(a) {
@@ -2262,18 +2442,20 @@ const COMMANDS: Record<string, Command> = {
       const m = /^(\d+(?:\.\d+)?)([dh])$/.exec(older);
       if (!m) throw new UsageError('--older takes a number with d (days) or h (hours), such as 7d');
       const before = Date.now() - Number(m[1]) * (m[2] === 'd' ? 86_400_000 : 3_600_000);
-      const kinds = str(a, 'kinds', DEFAULT_KINDS.join(',')).split(',').map((s) => s.trim()).filter(Boolean);
-      const items = cleanItems(dirs, kinds, before);
+      const kinds = commaList(str(a, 'kinds', DEFAULT_KINDS.join(',')));
+      const items = cleanItems(dirs, kinds, before, commaList(str(a, 'keep', '')));
       const mb = (b: number) => `${(b / 2 ** 20).toFixed(1)} MB`;
       const groups = new Map<string, { n: number; bytes: number }>();
       for (const it of items) {
-        const key = path.relative(ROOT, path.dirname(it.path)).replaceAll('\\', '/');
+        const key = fromRoot(path.dirname(it.path));
         const g = groups.get(key) ?? { n: 0, bytes: 0 };
         g.n++; g.bytes += it.bytes;
         groups.set(key, g);
       }
       const total = items.reduce((n, i) => n + i.bytes, 0);
-      if (a.values.json) for (const it of items) console.log(JSON.stringify({ ...it, path: path.relative(ROOT, it.path).replaceAll('\\', '/') }));
+      if (a.values.json) for (const it of items) console.log(JSON.stringify({ ...it, path: fromRoot(it.path) }));
+      // (nobody named the entries of `other`: list each one)
+      else if (a.values.dry && kinds.includes('other')) console.log(table(items.toSorted((x, y) => y.bytes - x.bytes).map((i) => [i.kind, fromRoot(i.path), mb(i.bytes)]), ['kind', 'item', 'size']));
       else if (items.length) console.log(table([...groups].sort((x, y) => y[1].bytes - x[1].bytes).map(([k, g]) => [k, String(g.n), mb(g.bytes)]), ['folder', 'items', 'size']));
       if (a.values.dry || !items.length) { console.log(`${a.values.dry ? 'dry run: would move' : 'nothing to move:'} ${items.length} items, ${mb(total)}`); return EXIT.ok; }
       const failed = recycle(items);
@@ -2283,7 +2465,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   frames: {
-    args: '<video>',
+    args: '<video|folder of PNG files>',
     summary: 'a contact sheet of any video file (a reference video, an earlier export) with ffmpeg alone: one tile every --every seconds or --n tiles over the range, each with its time in the video. No project, no browser',
     options: {
       out: { type: 'string', short: 'o', desc: 'PNG file (default out/frames/<video name>.png)' },
@@ -2293,18 +2475,41 @@ const COMMANDS: Record<string, Command> = {
       to: sOpt('seconds of the video where the sheet ends (default the end)'),
       cols: sOpt('columns (default 4)'),
       width: sOpt('width of a tile in px (default 480)'),
+      changes: bOpt('no sheet: the frames that differ most from the one before (mean difference of the luma, 0 to 255, and the box of the change in 1920x1080 px): cuts, jumps, things that blink. Also takes a folder of PNG files'),
+      flashes: bOpt('no sheet: the spans with more than 3 large light changes in a second (a quarter of the picture or more goes light and dark again). Exit 1 when there is one. Also takes a folder of PNG files'),
+      top: sOpt('with --changes: how many frames (default 12)'),
+      fps: sOpt('a folder of PNG files: frames per second (default 30)'),
     },
     async run(a) {
       if (a.positionals.length !== 1) throw new UsageError('frames takes one video file');
       const video = path.resolve(a.positionals[0]!);
       if (!existsSync(video)) throw new UsageError(`file not found: ${a.positionals[0]}`);
+      if (a.values.changes || a.values.flashes) {
+        const all: Change[] = [], meter = new FlashMeter();
+        let was: Small | null = null, n = 0;
+        for await (const f of smallFrames(video, { ...(a.values.from !== undefined ? { from: num(a, 'from', 0) } : {}), ...(a.values.to !== undefined ? { to: num(a, 'to', 0) } : {}), fps: num(a, 'fps', 30) })) {
+          if (was) all.push(changeOf(was, f));
+          meter.add(f);
+          was = f; n++;
+        }
+        if (a.values.changes) {
+          const mid = all.map((c) => c.mean).sort((x, y) => x - y)[all.length >> 1] ?? 0;
+          console.log(`${n} frames, change from frame to frame in the middle ${mid.toFixed(2)}\n${table(all.toSorted((x, y) => y.mean - x.mean).slice(0, num(a, 'top', 12)).map((c) => [c.label, c.mean.toFixed(2), c.box ? c.box.join(',') : '-']), ['frame', 'change', 'box'])}`);
+        }
+        if (!a.values.flashes) return EXIT.ok;
+        const spans = meter.spans();
+        console.log(`${n} frames, ${meter.changes.length} large light changes${spans.length ? '' : ', never more than 3 flashes in a second: ok'}`);
+        for (const s of spans) console.log(`FAIL  ${fmtTime(s.from)}..${fmtTime(s.to)}  up to ${s.flashes} flashes in a second`);
+        return spans.length ? EXIT.error : EXIT.ok;
+      }
+      if (statSync(video).isDirectory()) throw new UsageError('a folder goes with --changes or --flashes');
       const out = path.resolve(str(a, 'out', path.join(ROOT, 'out/frames', `${slug(path.basename(video, path.extname(video)))}.png`)));
       const r = framesSheet({
         video, out, cols: num(a, 'cols', 4), width: num(a, 'width', 480),
         ...(a.values.from !== undefined ? { from: num(a, 'from', 0) } : {}), ...(a.values.to !== undefined ? { to: num(a, 'to', 0) } : {}),
         ...(a.values.every !== undefined ? { every: num(a, 'every', 1) } : {}), ...(a.values.n !== undefined ? { n: num(a, 'n', 12) } : {}),
       });
-      console.log(`${path.relative(process.cwd(), out)}  (${r.tiles} tiles, one every ${+r.every.toFixed(3)} s, ${fmtTime(r.from)}..${fmtTime(r.to)})`);
+      console.log(`${fromHere(out)}  (${r.tiles} tiles, one every ${+r.every.toFixed(3)} s, ${fmtTime(r.from)}..${fmtTime(r.to)})`);
       return EXIT.ok;
     },
   },
@@ -2362,10 +2567,10 @@ const COMMANDS: Record<string, Command> = {
       const summary = typeof a.values.message === 'string' ? a.values.message.trim() : '';
       if (!summary) throw new UsageError('commit needs -m "<summary>"');
       const ref = gateProject(a);
-      const list = (key: string) => (typeof a.values[key] === 'string' ? (a.values[key] as string).split(',').map((s) => s.trim()).filter(Boolean) : []);
+      const list = (key: string) => commaList(str(a, key, ''));
       const extra = list('paths'), only = list('files'), exclude = list('exclude');
       if (ref && !only.length) {
-        const own = path.relative(ROOT, ref.dir).replaceAll('\\', '/');
+        const own = fromRoot(ref.dir);
         if (own.startsWith('..') || path.isAbsolute(own)) throw new UsageError(`${ref.dir} is not inside the repository`);
         only.push(own);
       }
@@ -2404,7 +2609,7 @@ const COMMANDS: Record<string, Command> = {
   },
   doctor: {
     args: '',
-    summary: 'Bun, ffmpeg and a short encode with the encoder of pve render, ffprobe, Chrome (PVE_CHROME), GPU, timer query support, Lyric-Sync link, Vite and the command that starts it',
+    summary: 'Bun, ffmpeg and a short encode with the encoder of pve render, ffprobe, Chrome (PVE_CHROME) and Firefox (PVE_FIREFOX), GPU, timer query support, Lyric-Sync link, Vite and the command that starts it',
     options: { ...JSON_OPT, encoder: sOpt('the encoder to check: nvenc (default, as pve render), x264, av1 or vp9') },
     async run(a) {
       const t0 = performance.now();
@@ -2464,7 +2669,7 @@ const COMMANDS: Record<string, Command> = {
       if (!name || !COMMANDS[name] || name === 'job' || name === 'wait') throw new UsageError('job needs a pve command, for example: pve job look -p sardine chorus_1');
       const job = startJob(pos);
       if (!wait) {
-        console.log(`job ${job.id}  pid ${job.pid}  log ${path.relative(process.cwd(), logPath(job.id))}`);
+        console.log(`job ${job.id}  pid ${job.pid}  log ${fromHere(logPath(job.id))}`);
         return EXIT.ok;
       }
       return reportJob(await waitJob(job, MAX_WAIT_S, untilFile), 15, untilFile);
@@ -2502,13 +2707,13 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   seam: {
-    review: true,
+    review: true, pages: 'any',
     args: '',
     summary: 'render the first frame (t = 0) and the last frame (t = duration - 1/fps) and compare them (loop seam check). Exit 0 when the mean diff is at most --tol, else exit 1',
     options: { ...PROJECT_OPT, ...SAMPLE_OPT, tol: sOpt('largest mean channel diff that passes (default 0.28; with --samples auto also the sampling tolerance)') },
     async run(a) {
       const p = await openProject(projectOf(a));
-      const o = { ...sampling(a, '1'), fps: p.resolved.fps };
+      const o = stillOptions(a, p);
       const d = p.resolved.duration;
       const t0 = 0;
       const tLast = d - 1 / p.resolved.fps;
@@ -2522,7 +2727,148 @@ const COMMANDS: Record<string, Command> = {
       return ok ? EXIT.ok : EXIT.error;
     },
   },
+  dots: {
+    args: '<time|from..to|thing[@time|@from..to]|list>...',
+    summary: 'look at a video of dots (@pve/engine/dotpage) without a browser and without a GPU: moments of the song, each frame of a range, or a figure or a thing alone, on one sheet or as text. A thing is a name of `list`, or <file>#<export> of a file in video/scenes/. The project describes itself in video/dots.ts (DotVideo of @pve/engine/dotvideo). The final check of a scene is still pve still, because the GPU draws a part of some shots',
+    options: {
+      ...PROJECT_OPT,
+      crop: sOpt('x,y,w,h in dots: only this part of the page'),
+      step: sOpt('seconds between the pictures of a range (default one frame, for a thing 1/12)'),
+      changes: bOpt('numbers only: the frames that change the most, and where dots shake'),
+      order: bOpt('the order in depth: things on one row that cover each other, and things that pop through each other'),
+      pops: bOpt('what vanishes, blinks or jumps in one frame, with the line of the scene that drew it'),
+      figures: bOpt('where a figure is missing for a moment, or changes its face, light, outline or clothes in one frame, also on a drum hit. For the join of two scenes'),
+      ascii: bOpt('as letters, one for each colour, in the form of a drawing in a scene (at most 160 dots across)'),
+      tones: bOpt('as signs from dark to bright, for a whole page'),
+      inks: sOpt('with --ascii: letters at most (default 24)'),
+      plain: bOpt('with --ascii: without the numbers at the edge'),
+      way: sOpt('the way that a thing faces, 0 to 7 (default 0)'),
+      seed: sOpt('which one of a kind of thing (default 1)'),
+      zoom: sOpt('pixels for each dot of the sheet'),
+      columns: sOpt('pictures side by side on the sheet'),
+      out: sOpt('PNG file of the sheet (default <project>/out/dots.png)'),
+      prints: sOpt('write a fingerprint of each frame of the range to this file (a range in processes side by side): before a change of the code'),
+      against: sOpt('compare each frame of the range with the fingerprints of this file: after a change. Prints the frames that differ. Exit 1 when one does'),
+      jobs: sOpt('with --prints, --against and --figures: processes side by side (default half of the CPU threads, at most 8; 1 with PVE_BUSY)'),
+      part: bOpt('print the fingerprints of the range in this process (--prints and --figures start their parts with it)'),
+      time: bOpt('the CPU time of each frame of the range: middle, slowest frames (no browser: the scene code alone, without the GPU)'),
+    },
+    async run(a) {
+      if (!a.positionals.length) throw new UsageError('what do I draw? A time (99.5, 1:39.5, f5970), a range (98..99), or a thing (rin.walk@0..1). "list" prints the things');
+      const p = await openProject(projectOf(a));
+      // (it puts a stand-in for the page in this process, so only this command loads it)
+      const { DotFilm, changes, crop } = await import('./dots'), film = await DotFilm.open(p), { about } = film;
+      if (a.positionals[0] === 'list') { console.log(Object.keys(about.things ?? {}).join(' ') || 'video/dots.ts names no things'); return EXIT.ok; }
+      const MOST = 120, fps = about.fps ?? p.resolved.fps, box = typeof a.values.crop === 'string' ? a.values.crop.split(',').map(Number) : null;
+      if (box && (box.length !== 4 || !box.every(Number.isFinite))) throw new UsageError('--crop takes x,y,w,h in dots');
+      /** 99.5, 1:39.5, f5970 or an expression, in seconds. */
+      const second = (s: string) => {
+        const m = /^(\d+):(\d+(?:\.\d+)?)$/.exec(s);
+        return m ? Number(m[1]) * 60 + Number(m[2]) : /^f\d+$/.test(s) ? Number(s.slice(1)) / fps : timeOf(p, s);
+      };
+      const timesOf = (s: string, step: number) => expandTimes(p, [s.split('..').map(second).join('..')], step);
+      const all: Awaited<ReturnType<typeof film.film>> = [];
+      for (const what of a.positionals) {
+        const alone = !what.includes(':') && /^(?!f\d)[a-zA-Z_][\w-]/.test(what);
+        const [name, when] = alone ? (what.split('@') as [string, string?]) : [null, what], times = timesOf(when ?? '0', stepOf(a, name ? 1 / 12 : 1 / fps));
+        const check = (['order', 'pops', 'figures'] as const).find((c) => a.values[c]);
+        if (check && (name || (check !== 'order' && times.length < 3))) throw new UsageError(`--${check} takes a range of the song`);
+        if (a.values.order) {
+          const faults = await film.orderFaults(times);
+          console.log(`${what}: ${times.length} pictures, ${faults.length} faults of the order in depth`);
+          for (const { fault, at, dots } of faults) console.log(`  ${fault}: ${at.length} times from ${at[0]!.toFixed(2)} to ${at.at(-1)!.toFixed(2)}, ${dots} dots`);
+          continue;
+        }
+        if (a.values.pops) { console.log(`${what}: ${await film.pops(times)}`); continue; }
+        if (a.values.figures) {
+          // a long range goes in processes side by side. The first frame of a part has no frame before it, so each part starts one frame early
+          const frame = (t: number) => Math.round(t * fps), wide = a.values.step === undefined && times.length > PART && !a.values.part;
+          type Frames = Awaited<ReturnType<typeof film.figures>>;
+          let frames: Frames = [];
+          if (wide) {
+            const all = new Map<number, Frames[number]>(), first = frame(times[0]!);
+            await inParts(p.id, first, frame(times.at(-1)!), (text) => {
+              const rows = JSON.parse(text.slice(text.indexOf('[['))) as [f: number, cut: boolean, seen: [string, never][]][];
+              for (const [f, cut, seen] of rows.slice(rows[0]![0] === first ? 0 : 1)) all.set(f, { t: f / fps, cut, seen: new Map(seen) });
+            }, { flags: ['--figures'], before: 1, jobs: a.values.jobs === undefined ? undefined : num(a, 'jobs', 1) });
+            frames = [...all].sort((x, y) => x[0] - y[0]).map(([, q]) => q);
+          } else frames = await film.figures(times);
+          if (a.values.part) await Bun.write(Bun.stdout, JSON.stringify(frames.map((q) => [frame(q.t), q.cut, [...q.seen]])));
+          else console.log(`${what}: ${film.figureList(frames)}`);
+          continue;
+        }
+        const wantsPrints = typeof a.values.prints === 'string' || typeof a.values.against === 'string';
+        if (wantsPrints || a.values.part || a.values.time) {
+          const option = a.values.time ? '--time' : '--prints and --against';
+          if (name || a.positionals.length > 1) throw new UsageError(`${option} take one range of the song`);
+          if (a.values.time) {
+            film.cost = [];
+            await film.roll(times, () => {});
+            const cost = film.cost.toSorted((x, y) => y.ms - x.ms), at = (q: number) => cost[Math.floor((1 - q) * (cost.length - 1))]!.ms.toFixed(2);
+            console.log(`${what}: ${cost.length} frames, CPU ms in the middle ${at(0.5)}, p90 ${at(0.9)}, worst ${at(1)}\n  slowest: ${cost.slice(0, 8).map((c) => `${c.t.toFixed(3)} s ${c.ms.toFixed(1)}`).join('   ')}`);
+            continue;
+          }
+          if (a.values.step !== undefined) throw new UsageError(`${option} take every frame of a range, no --step`);
+          const frame = (t: number) => Math.round(t * fps);
+          if (a.values.part) {
+            const out = new Map<number, string>();
+            await film.roll(times, (q, t) => { out.set(frame(t), printOf(q)); });
+            await Bun.write(Bun.stdout, formatPrints(out));
+            continue;
+          }
+          const now = await printRange(p.id, frame(times[0]!), frame(times.at(-1)!), a.values.jobs === undefined ? undefined : num(a, 'jobs', 1));
+          if (typeof a.values.prints === 'string') {
+            writePrints(path.resolve(a.values.prints), now);
+            console.log(`${fromHere(path.resolve(a.values.prints))}  ${now.size} frames`);
+          }
+          if (typeof a.values.against !== 'string') continue;
+          const { runs, differ, missing } = comparePrints(readPrints(path.resolve(a.values.against)), now);
+          console.log(`${differ || missing ? 'FAIL' : 'ok'}  ${now.size} frames, ${differ} differ${missing ? `, ${missing} are not in ${a.values.against}` : ''}${runs.length ? `, the first at ${(runs[0]![0] / fps).toFixed(3)} s` : ''}`);
+          for (const [x, y] of runs.slice(0, 30)) console.log(`  f${x}${y > x ? `..f${y}` : ''}  ${(x / fps).toFixed(3)}..${(y / fps).toFixed(3)} s`);
+          if (runs.length > 30) console.log(`  ... ${runs.length - 30} more ranges`);
+          if (differ || missing) return EXIT.error;
+          continue;
+        }
+        if (!a.values.changes && times.length > MOST) throw new UsageError(`${what} has ${times.length} pictures, and a sheet has at most ${MOST}: give a longer --step, or --changes`);
+        const got = name ? await film.thing(name, times, { way: num(a, 'way', 0), seed: num(a, 'seed', 1) }) : await film.film(times);
+        const pictures = box ? got.map((q) => crop(q, box[0]!, box[1]!, box[2]!, box[3]!)) : got;
+        all.push(...pictures);
+        if (a.values.changes) {
+          const list = changes(pictures);
+          const top = (key: 'changed' | 'back') => list.toSorted((x, y) => y[key] - x[key]).slice(0, 8).map((q) => `${q.label} ${q[key]}`).join('   ');
+          const mid = (key: 'changed' | 'back') => list.map((q) => q[key]).sort((x, y) => x - y)[list.length >> 1] ?? 0;
+          console.log(`${what}: ${pictures.length} pictures\n  dots that change (in the middle ${mid('changed')}), most:  ${top('changed')}\n  dots that go back one picture later (in the middle ${mid('back')}), most:  ${top('back')}`);
+        }
+      }
+      if (all.some((q) => q.gpu)) console.log('NO GPU PASS: a part of these pictures is drawn by the GPU and is not here. Use pve still for them.');
+      if (film.font.missing.size) console.log(`letters that the font of video/dots.ts does not have: ${[...film.font.missing].join(' ')}`);
+      if (a.values.tones) {
+        for (const q of all) console.log(`\n${q.label}  ${q.w} x ${q.h} dots\n${tones(q, q.w > 160 ? 2 : 1).join('\n')}`);
+      } else if (a.values.ascii) {
+        const most = num(a, 'inks', 24);
+        if (most < 1 || most > MOST_INKS) throw new UsageError(`--inks takes 1 to ${MOST_INKS}`);
+        if (all.some((q) => q.w > 160)) throw new UsageError('a page is too wide for letters: give a --crop of at most 160 dots across, or --tones');
+        let inks: Record<string, string> = {};
+        for (const q of all) {
+          const l = letters(q, most, inks);
+          inks = { ...inks, ...l.inks };
+          console.log(`\n${q.label}  ${q.w} x ${q.h} dots\n${a.values.plain ? l.rows.join('\n') : ruled(l.rows, box?.[0] ?? 0, box?.[1] ?? 0)}\n${inkLine(l.inks)}`);
+          if (l.colours > Object.keys(l.inks).length) console.log(`(${l.colours} colours, and the rare ones have the letter of the nearest one: --inks gives more letters)`);
+        }
+      } else if (all.length && !a.values.changes) {
+        const w = Math.max(...all.map((q) => q.w)), h = Math.max(...all.map((q) => q.h)), clip = (x: number, most: number) => Math.max(1, Math.min(most, x));
+        const columns = num(a, 'columns', Math.min(all.length, clip(Math.round(Math.sqrt(all.length * (h / w) * 1.6)), 8))), zoom = num(a, 'zoom', clip(Math.floor(1900 / (columns * w)), 12));
+        const out = path.resolve(str(a, 'out', path.join(p.dir, 'out/dots.png'))), s = film.sheet(all, zoom, columns);
+        mkdirSync(path.dirname(out), { recursive: true });
+        writeFileSync(out, encodePng(s));
+        if (!about.font) console.log(`on the sheet, row by row: ${all.map((q) => q.label).join('   ')}`);
+        console.log(`${fromHere(out)}  ${s.width} x ${s.height}, ${all.length} pictures, ${zoom} pixels a dot`);
+      }
+      return EXIT.ok;
+    },
+  },
   order: {
+    pages: 'any',
     args: '<target> [time|from..to...]',
     summary: 'find the frame that leaves state behind: render the target on a new page (the reference), then again after other frames, and compare (a frame must be a pure function of its time). The page loads only the clips of these frames. Default: one page, each time then the target. Exit 1 when a trial differs',
     options: {
@@ -2574,7 +2920,7 @@ const COMMANDS: Record<string, Command> = {
       for (const r of rows) {
         if (a.values.json) { console.log(JSON.stringify({ target, ...r, clips: r.after.map((t) => clipAt(p, t)?.id) })); continue; }
         const list = r.after.length > 8 ? `${r.after.length} frames … ${r.after.slice(-3).map(label).join(', ')}` : r.after.map(label).join(', ');
-        console.log(`after ${list}: ${r.same ? 'same' : `DIFFERS  max ${r.maxDiff}  ${r.pixels} px  box ${r.box ? `${r.box[0]},${r.box[1]}-${r.box[2]},${r.box[3]}` : '-'}${r.mask ? `  ${path.relative(process.cwd(), r.mask)}` : ''}`}`);
+        console.log(`after ${list}: ${r.same ? 'same' : `DIFFERS  max ${r.maxDiff}  ${r.pixels} px  box ${r.box ? `${r.box[0]},${r.box[1]}-${r.box[2]},${r.box[3]}` : '-'}${r.mask ? `  ${fromHere(r.mask)}` : ''}`}`);
         if (r.draws !== null) console.log(`  ${r.draws}`);
       }
       const last = rows[rows.length - 1]!;
@@ -2583,6 +2929,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   nan: {
+    pages: 'any',
     args: '<time|from..to...>',
     summary: 'find the draw call that writes NaN or Inf into a float target (it shows as a black dot or block after the next 8-bit pass). Renders each time with a readback after each draw: a draw that adds texels that are not finite is a source; prints its target, material, the box in frame px and where the page called it (file:line). Exit 1 when a frame has such texels',
     options: {
@@ -2594,12 +2941,7 @@ const COMMANDS: Record<string, Command> = {
       const p = await openProject(projectOf(a));
       if (!a.positionals.length) throw new UsageError('nan needs at least one time (or from..to)');
       const times = expandTimes(p, a.positionals, num(a, 'step', 0.1), 60);
-      let at: [number, number] | null = null;
-      if (typeof a.values.at === 'string') {
-        const v = a.values.at.split(',').map(Number);
-        if (v.length !== 2 || v.some((x) => !Number.isFinite(x))) throw new UsageError('--at takes x,y in 1920x1080 px');
-        at = [v[0]!, v[1]!];
-      }
+      const at = pointOf(a, '--at takes x,y in 1920x1080 px') ?? null;
       const box = (b: [number, number, number, number]) => `${b[0]},${b[1]}-${b[2]},${b[3]}`;
       const frames = await runNan({ project: servedId(p), only: onlyOf(p, times), hdr: hdrOf(a), times, at }, (f) => {
         if (a.values.json) { console.log(JSON.stringify(f)); return; }
@@ -2613,8 +2955,8 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   serve: {
-    // the server serves the review commands, so it runs their backend
-    review: true,
+    // the server serves the review commands, so it runs their backend. The commands reach its Chrome through the DevTools protocol
+    review: true, pages: 'chrome',
     args: 'start | stop | status | run',
     summary: 'the render server: keeps a dev server and a headless Chrome running between commands. While it runs, every command opens its pages in that Chrome (no start of Vite and Chrome), and still, look, probe, seam and nan reuse a warm page of the same clips (no page boot). A warm page with older sources than the files closes and boots again. start: in the background, prints the state (and returns at once when one runs); stop; status: the state and the pages; run: in this process. It serves the commands of its ANGLE backend (PVE_ANGLE) and Chrome binary (PVE_CHROME) only. PVE_NO_SERVE=1 makes a command start its own',
     options: {
@@ -2715,7 +3057,7 @@ const COMMANDS: Record<string, Command> = {
         if (typeof text === 'string' && typeof file === 'string') throw new UsageError('send takes -m or --file, not both');
         const body = typeof file === 'string' ? readFileSync(path.resolve(file), 'utf8') : text === '-' ? await Bun.stdin.text() : typeof text === 'string' ? text : '';
         if (!body.trim()) throw new UsageError('send needs a body: -m <text>, -m - (stdin) or --file <md>');
-        const files = str(a, 'files', '').split(',').map((f) => f.trim()).filter(Boolean);
+        const files = commaList(str(a, 'files', ''));
         if (files.some((f) => path.isAbsolute(f))) throw new UsageError('--files takes paths from the repository root');
         const to = str(a, 'to', '') || undefined;
         const m = sendMessage(room, { from: me, to, body, files, needsHuman: a.values['needs-human'] === true });
@@ -2768,6 +3110,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   golden: {
+    pages: 'chrome',
     args: '',
     summary: `compare one still of ${GOLDEN_PROJECT} per timeline entry (at its middle, scale 1, 1 sample) with tests/golden/<id>.png. Pass: max diff 0. A still that differs by 1 level in at most 2 pixels renders once more, and that render must have max diff 0. Exit 1 on a failure`,
     options: { capture: bOpt('write tests/golden/<id>.png instead of comparing') },
@@ -2777,6 +3120,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   determinism: {
+    pages: 'any',
     args: '',
     summary: 'seek determinism: render seeded random times in time order, then shuffled, and compare the pixels of each time. A difference at 32-bit HDR precision is an order fault and fails. A difference at 16 bits only is the blend rounding of the GPU: reported, and the check passes (docs/ENGINE.md). Find the cause with pve order --seed',
     options: {
@@ -2820,7 +3164,7 @@ function commandHelp(name: string, cmd: Command): string {
     '',
     `usage: pve ${name}${cmd.args ? ` ${cmd.args}` : ''}`,
   ];
-  const opts = Object.entries(cmd.options ?? {});
+  const opts = Object.entries(optionsOf(cmd));
   if (opts.length) {
     lines.push('', 'options:');
     const flags = opts.map(([k, opt]) => `${opt.short ? `-${opt.short}, ` : '    '}--${k}${opt.type === 'string' ? ' <val>' : ''}`);
@@ -2833,7 +3177,8 @@ function commandHelp(name: string, cmd: Command): string {
 async function main(argv: string[]): Promise<number> {
   const [name, ...rest] = argv;
   // An asset job of the studio: below-normal priority, inherited by the processes it starts (ffmpeg).
-  if (process.env.PVE_LOW_PRIORITY) os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  // PVE_BUSY: a person works or plays on this computer now (browserLimit then lets one command at a time open a browser).
+  if (process.env.PVE_LOW_PRIORITY || process.env.PVE_BUSY) os.setPriority(0, os.constants.priority.PRIORITY_BELOW_NORMAL);
   if (!name || name === '--help' || name === '-h') {
     console.log(usage());
     return name ? EXIT.ok : EXIT.usage;
@@ -2842,6 +3187,17 @@ async function main(argv: string[]): Promise<number> {
     const target = rest[0];
     if (target && COMMANDS[target]) {
       console.log(commandHelp(target, COMMANDS[target]));
+      return EXIT.ok;
+    }
+    // words that name no command: the commands and options whose text has them all (`pve help contact sheet`)
+    if (target) {
+      const words = rest.map((w) => w.toLowerCase()), has = (text: string) => words.every((w) => text.toLowerCase().includes(w));
+      const hits = Object.entries(COMMANDS).flatMap(([n, c]) => {
+        const options = Object.entries(c.options ?? {}).filter(([k, o]) => has(`${k} ${o.desc}`)).map(([k, o]) => `  pve ${n} --${k}: ${o.desc}`);
+        return has(`${n} ${c.summary}`) ? [`pve ${n}: ${c.summary}`, ...options] : options;
+      });
+      if (!hits.length) throw new UsageError(`no command has the words '${rest.join(' ')}'`);
+      console.log(hits.map((h) => (h.length > 260 ? `${h.slice(0, 257)}...` : h)).join('\n'));
       return EXIT.ok;
     }
     console.log(usage());
@@ -2859,7 +3215,7 @@ async function main(argv: string[]): Promise<number> {
   let args: Args;
   try {
     const options: ParseArgsOptionsConfig = { help: { type: 'boolean', short: 'h' } };
-    for (const [k, opt] of Object.entries(cmd.options ?? {})) options[k] = opt.short ? { type: opt.type, short: opt.short } : { type: opt.type };
+    for (const [k, opt] of Object.entries(optionsOf(cmd))) options[k] = opt.short ? { type: opt.type, short: opt.short } : { type: opt.type };
     args = cmd.raw ? { positionals: rest, values: {} } : parseArgs({ args: rest, options, allowPositionals: true, strict: true });
     if (args.values.help) {
       console.log(commandHelp(name, cmd));
@@ -2871,7 +3227,14 @@ async function main(argv: string[]): Promise<number> {
   }
   try {
     if (typeof cmd.review === 'function' ? cmd.review(args) : cmd.review) useReviewAngle();
-    return await cmd.run(args);
+    // (`swf oracle` has a --browser of its own, for the browser with Flash)
+    if (cmd.pages && cmd.pages !== 'chrome' && typeof args.values.browser === 'string') process.env.PVE_BROWSER = args.values.browser;
+    if (cmd.pages && browserKind() === 'firefox' && (typeof cmd.pages === 'function' ? cmd.pages(args) : cmd.pages) === 'chrome') {
+      if (cmd.pages !== 'chrome' && args.values.browser) throw new UsageError('this runs in Chrome only');
+      console.error(`note: pve ${name} runs in Chrome (PVE_BROWSER=firefox does not count here)`);
+      process.env.PVE_BROWSER = 'chrome';
+    }
+    return await (quiet(args) ? quietly(() => cmd.run(args)) : cmd.run(args));
   } catch (e) {
     if (e instanceof UsageError) {
       console.error(`pve ${name}: ${e.message}\nusage: pve ${name} ${cmd.args}`);

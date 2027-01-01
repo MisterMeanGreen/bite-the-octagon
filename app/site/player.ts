@@ -20,7 +20,7 @@ import { AutoQuality, qualitySteps, type QualityStep } from '../src/ui/auto-qual
 import { appleAudio, appleTouch } from '../src/ui/apple-audio';
 import { AutoEffects } from '../src/ui/auto-effects';
 import { themeMenu } from '../src/ui/soulwindow';
-import { attachPlayer, formatTime as fmt, TRANSPORT_ICONS as ICON } from 'soulwindow/runtime';
+import { attachPlayer, formatTime as fmt, playerKey, TRANSPORT_ICONS as ICON, type PlayerKeys } from 'soulwindow/runtime';
 import { timeSeek } from 'soulwindow/vanilla';
 import { DOWNLOAD, failedUrls } from './failure';
 
@@ -490,32 +490,12 @@ async function main() {
   };
 
   // ---------------------------------------------------------------- keyboard
-  document.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const tag = (e.target as HTMLElement).tagName;
-    if (tag === 'SELECT' || tag === 'INPUT') return; // the control keeps its own keys
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const step = (dt: number) => seekTo(t + dt);
-    if (k === ' ' || k === 'k') toggle();
-    else if (k === 'ArrowLeft') step(-5);
-    else if (k === 'ArrowRight') step(5);
-    else if (k === 'j') step(-10);
-    else if (k === 'PageUp') prevSection();
-    else if (k === 'PageDown') nextSection();
-    else if (k === 'Home') seekTo(0);
-    else if (k === 'End') seekTo(duration - 0.5);
-    else if (k === 'ArrowUp') setVolume(volume + 0.1);
-    else if (k === 'ArrowDown') setVolume(volume - 0.1);
-    else if (k === 'm') btnMute.click();
-    else if (k === 'f') player.toggleFull();
-    else if (k === 'l') btnLoop.click();
-    else if (k === 'c') btnSub.click();
-    else if (k === '<') stepSpeed(-1);
-    else if (k === '>') stepSpeed(1);
-    else if (k >= '0' && k <= '9') seekTo((Number(k) / 10) * duration);
-    else return;
-    e.preventDefault();
-  });
+  const keys: PlayerKeys = {
+    toggle, time: () => t, duration: () => duration, seek: seekTo, skip: (d) => (d < 0 ? prevSection() : nextSection()),
+    volume: (d) => setVolume(volume + d), speed: stepSpeed,
+    mute: () => btnMute.click(), full: () => player.toggleFull(), loop: () => btnLoop.click(), press: { c: () => btnSub.click() },
+  };
+  document.addEventListener('keydown', (e) => playerKey(e, keys));
 
   // ---------------------------------------------------------------- draw loop
   document.addEventListener('visibilitychange', () => autoEffects?.pause());

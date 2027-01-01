@@ -26,8 +26,8 @@ import { F, font } from '@pve/engine/type';
 import { ease, prog } from '@pve/engine/util';
 
 export default class ${cls} extends Scene {
-  /** Full-frame shader: the background. FSPass gives vUv (0..1) and the GLSL_COMMON helpers. */
-  private bg = new FSPass(
+  /** Full-frame shader: the background. FSPass gives vUv (0..1) and the GLSL_COMMON helpers. The scene frees what it owns. */
+  private bg = this.own(new FSPass(
     /* glsl */ \`
     uniform vec3 uInk; uniform vec3 uSignal; uniform float uPulse;
     void main() {
@@ -37,17 +37,16 @@ export default class ${cls} extends Scene {
       fragColor = vec4(uInk + uSignal * ring * (0.6 + 2.0 * uPulse), 1.0);
     }\`,
     { uInk: { value: LIN.ink }, uSignal: { value: LIN.signal }, uPulse: { value: 0 } },
-  );
+  ));
   /** 2D canvas layer (logical 1920x1080 px): text and flat shapes. */
-  private layer = new Layer2D();
+  private layer = this.own(new Layer2D());
 
   render(f: Frame, out: THREE.WebGLRenderTarget): PostOverrides {
     const { renderer, comp, id } = this.ctx;
 
     // the shader background, with a pulse on each beat
     const pulse = Math.pow(1 - f.beatPhase, 4);
-    this.bg.u.uPulse!.value = pulse;
-    this.bg.render(renderer, out);
+    this.bg.draw(out, { uPulse: pulse });
 
     // the 2D layer: the clip id fades in over the first half second of the clip
     const c = this.layer.ctx;
@@ -59,10 +58,6 @@ export default class ${cls} extends Scene {
     comp.draw(renderer, this.layer.upload(), out);
 
     return { bloom: 0.6, zoom: 1 + 0.01 * pulse };
-  }
-
-  override dispose() {
-    this.layer.texture.dispose();
   }
 }
 `;

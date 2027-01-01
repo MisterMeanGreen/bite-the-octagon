@@ -9,11 +9,10 @@ This repository is a fork of [Probable Video Editor](https://github.com/FuouM/pr
 | `projects/` | Only `octagon`. The videos of pve are not here, and neither are the tests and golden stills that need them. |
 | `Lyric-Sync/` | A copy of Lyric-Sync inside the repository. pve has it as a sibling folder. `studio.ts` links the copy. |
 | `.gitignore` | The song, the site MP3 and the web packs of the footage are in git. The repository has no CI and no release assets, so a clone can build the site. |
-| `bunfig.toml` | `bun test` leaves out the Lyric-Sync copy and the one pve test that reads the videos of pve. |
+| `bunfig.toml` | `bun test` leaves out the Lyric-Sync copy and the four pve tests that read the videos of pve. |
 | `app/src/ui/apple-audio.ts` | The sound on an iPhone or an iPad (see "iPhone sound"). `app/site/player.ts` picks it there. |
 | `app/site/edition.ts` | A phone opens at 960 x 540, and the menu bar leads to this repository and to `watch.html`. `app/site/boot.ts` imports it first. |
 | `app/public/` | `watch.html` and `bite-the-octagon.webm`, the recording of the player. |
-| `packages/engine/src/footagepicture.ts`, `footagepixels.ts`, `footagepixels.worker.ts` | A frame that the browser gives as RGB (Firefox does) becomes a picture in the worker of `footageFrames`, not on the page. pve reads such a frame on the page. Offer this change to pve, then take its form. |
 | Root files | `studio.ts`, `choose.ts`, the `.cmd` launchers, `Notices/`, `webm/`. |
 
 Every other file is the file of pve. Keep it that way: a change to the engine or the player goes to pve first.
@@ -48,7 +47,6 @@ All pictures are assets of `projects/octagon/video/library.json`.
 | `take-*` (footage, `assets/takes/`) | The filmed takes as VP9 WebM, most with transparency. `takes.json` says what each frame is. |
 | `bg` (set) | The 27 held backgrounds. |
 | `cells` (set) | The cell tables of the performer banks: the place and the anchors of each exposure. |
-| `sheets` (set) | The original sheets. Only an arrangement other than B reads them (`choose.ts`, `_version.ts`). |
 | `cues`, `takes` | The score data and the frame table of the takes. |
 | `stop`, `peek`, the six fonts | Stills and type. |
 
@@ -56,14 +54,14 @@ The takes name their colour matrix (BT.601). pve reads a file of 1280 px or more
 
 ### How the takes load
 
-The video has one scene file, `scenes/cabaret.ts`. The score (`_score.ts`) draws each frame on one canvas, so a take is a set of pictures for `drawImage`. The scene reads them with `footageFrames` of pve, a few frames at a time, when the song needs them (`scenes/_takes.ts`):
+The video has one scene file, `scenes/cabaret.ts`. The score (`_score.ts`, with a part for each section of the song: `_verse.ts`, `_reply.ts`, `_night.ts`, `_gates.ts`, `_finale.ts`) draws each frame on one canvas, so a take is a set of pictures for `drawImage`. The scene keeps them in a `PictureStore` of pve (`packages/engine/src/picturestore.ts`), which loads them when the song needs them:
 
-1. At load, the score runs once on a canvas that only takes notes. This gives the pictures of each moment.
+1. At load, the score runs once on a canvas that only takes notes (`Rehearsal`, `packages/engine/src/canvaswarm.ts`). This gives the pictures of each moment. It also draws the first frame with each kind of drawing once, so Chrome compiles its programs before Play.
 2. Before a frame, a frame step (`ctx.beforeFrame`) asks for the pictures of that frame. A still and an export wait for them. Playback shows the frame a little late.
 3. In the background, the pictures that show next load in the order of the song, from the place where the song is.
 4. On a computer the page keeps all pictures (about 1.43 GB at 1x). A limit below the total made the page load pictures again for as long as the song played. A phone keeps 384 MB: the pictures that show soonest stay.
 
-A picture is cut to the part that shows (`trim` of `footageFrames`), so the clear border of a transparent take costs no memory and no drawing. The store keeps where that part sits in the frame (`Still.at`), and `cut()` and `plate()` in `_score.ts` place it.
+A picture is cut to the part that shows (`trim` of `footageFrames`), so the clear border of a transparent take costs no memory and no drawing. The store keeps where that part sits in the frame (`StoredPicture.at`), and `cut()` in `_stage.ts` places it.
 
 The singer is a take of its own, `singer` in `cabaret.ts`. Each of the 120 pairs of a pose and an expression is a finished picture: the patch, the jaw and the eyelids are done once, before the song shows it, by the same code as before. Change `applyLids` or `articulate` and the pictures follow, there is no file to make again. The ring of eight faces uses smaller copies (0.6x), because a large picture that is drawn small costs time in every frame.
 
@@ -71,7 +69,7 @@ The singer is a take of its own, `singer` in `cabaret.ts`. Each of the 120 pairs
 
 On a computer RES is on Auto, the automatic quality of pve (see `docs/SITE.md`). It makes the render targets of the engine smaller while the song plays on a slow computer. The cost of this video is its canvas, so `cabaret.ts` draws on a canvas of the size that the player draws now (`liveFactorOf`), and keeps one canvas for each size. A visitor who wants every pixel picks 1x in RES.
 
-A phone opens at 0.5x (960 x 540) and stays there, as before. At the output scale 0.5x a picture shows at half its size. A take wider than 960 px has a small web pack of pve. The scene makes the other takes and the backgrounds smaller as they load, so the page holds a quarter of their pixels. A canvas makes the small copy (`halved` in `cabaret.ts`). `createImageBitmap` with a new size gives an opaque picture in Firefox for a picture of `footageFrames`: each small cutout then has a pale box that hides the background.
+A phone opens at 0.5x (960 x 540) and stays there, as before. At the output scale 0.5x a picture shows at half its size. A take wider than 960 px has a small web pack of pve. The other takes and the backgrounds get smaller as they load (`halfPicture` of `picturestore.ts`), so the page holds a quarter of their pixels.
 
 `tests/octagon-takes.test.ts` runs the score the same way and fails when it draws a picture that no take holds.
 

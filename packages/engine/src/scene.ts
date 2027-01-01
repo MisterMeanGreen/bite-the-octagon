@@ -5,7 +5,7 @@ import type * as THREE from 'three';
 import type { AssetInfo, AssetUrl } from './assets';
 import type { AudioData, AudioSample } from './audio';
 import type { Lyrics } from './lyrics';
-import type { Compositor } from './gl';
+import { makeRT, type Compositor } from './gl';
 import type { PostParams } from './post';
 
 export interface SceneCtx {
@@ -136,7 +136,35 @@ export abstract class Scene {
    */
   tileMasked: { rt: THREE.WebGLRenderTarget; margin: 0 | 1; moving?: boolean }[] = [];
 
+  private readonly owned: { dispose(): void }[] = [];
+
   constructor(protected ctx: SceneCtx) {}
+
+  /**
+   * Gives a pass, a layer, a render target or any other thing with `dispose` to the scene, and returns it:
+   * `bg = this.own(new FSPass(...))`. The scene frees it when it goes (the studio makes a new scene after each edit of its
+   * file). Use it only for a thing that is not shared with another scene and that is not replaced later.
+   */
+  protected own<T extends { dispose(): void }>(thing: T): T {
+    this.owned.push(thing);
+    return thing;
+  }
+
+  /**
+   * The picture of clip `id` at song time `t`, in a target that the scene owns or in `into`: for a scene that opens on
+   * another clip or uncovers it. Call it in `init()`. The clip loads now, and its picture is drawn before the first frame
+   * of this scene, so the load stays short.
+   */
+  protected async clipStill(id: string, t: number, into: THREE.WebGLRenderTarget = this.own(makeRT())): Promise<THREE.WebGLRenderTarget> {
+    await this.ctx.ensureClip(id);
+    let done = false;
+    this.ctx.beforeFrame(() => {
+      if (!done) this.ctx.renderClip(id, t, into);
+      done = true;
+      return null;
+    });
+    return into;
+  }
 
   /** Load/create resources. Called once before first render. */
   init(): Promise<void> | void {}
@@ -154,7 +182,10 @@ export abstract class Scene {
   /** Render into `out` (HalfFloat, linear HDR). Must fully overwrite/clear it. Return post-processing overrides. */
   abstract render(f: Frame, out: THREE.WebGLRenderTarget): PostOverrides | void;
 
-  dispose(): void {}
+  /** Frees what the scene owns (`own`), the last one first. An override frees the rest, and then it calls `super.dispose()`. */
+  dispose(): void {
+    for (const thing of this.owned.splice(0).reverse()) thing.dispose();
+  }
 }
 
 export type SceneClass = new (ctx: SceneCtx) => Scene;

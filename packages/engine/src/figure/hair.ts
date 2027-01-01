@@ -15,13 +15,13 @@
 // Space: figure space; the hair's own numbers are in head space (the head bone of `figure/body`).
 import * as THREE from 'three';
 import { Xf, type V3 } from '../puppet';
-import type { RigParam } from '../rig';
+import type { RigParam, RigSpring } from '../rig';
 import { LOGICAL_FRAG } from '../scale';
 import { smooth, TAU } from '../util';
-import type { FigurePose, Rig } from './body';
+import type { Body, Driver, FigurePose, Rig } from './body';
 import { DRILL_CARDS, DRILL_CORE_VERTS, DRILL_MIN, DRILL_VERTS, drillCoreIndex, drillFrag, drillIndex, drillTag, putDrill, solveDrills, type DrillPose, type DrillsDef, type DrillState } from './drill';
 import { garmentBytes, type GarmentInk } from './garment';
-import { CARD_FRAG, inflate, merge, outline, outlineMat, Picture, placeOn, rank, shader, sheetMat, smoothLoop, Surf, tintPiece } from './gpu';
+import { CARD_FRAG, celHead, celMat, glf, gridIndex, inflate, merge, outline, outlineMat, Picture, placeOn, rank, shader, sheetMat, smoothGeo, smoothLoop, Surf, tintPiece, vec3 } from './gpu';
 import type { Q } from './paint2d';
 import { HAIR_DEPTH, HEAD_DEPTH, HEAD_MESHES, type FigureSolve, type Part, type PartTag } from './part';
 import type { RGB } from './style';
@@ -226,6 +226,34 @@ export function solveHair(def: HairDef, R: Rig, p: HairParams, lag: Readonly<Rec
   return { def: d, H, ahoge, drills, hidden, ...(hidden && p.hair ? { swap: p.hair } : {}) };
 }
 
+/** An ordinary quick move of the head for the spring check: units, and rad of roll. */
+const STEP: Record<Driver, number> = { headX: 40, headY: 40, headRoll: 0.3, pelvisX: 40, pelvisY: 40 };
+
+/**
+ * The springs that swing hair `def` on body `B` in pose `p`, for `pve rig check` (`RigFigure.springs`): the channels that
+ * its drills and its ahoge read, each with how far a lag moves them. A channel that the body does not have moves nothing.
+ * Drills that the pose hides or shrinks away (`DrillPose.size` under 0.1) have no springs to check.
+ */
+export function hairSprings<P extends FigurePose & HairParams, A extends object, K extends string>(def: HairDef, B: Body<P, A, K>, p: P): RigSpring[] {
+  const d = p.plain && def.plain ? def.plain : def, R = B.rig(p);
+  const gone = p.hide?.drills || [p.drillR, p.drillL].every((x) => (x?.size ?? 1) < 0.1), L = gone ? undefined : d.drills?.lag;
+  const names = [...(L ? [L.x, L.y, L.roll] : []), ...(d.ahoge?.lag && !p.hide?.ahoge ? [d.ahoge.lag] : [])];
+  const points = (lag: Record<string, number>) => {
+    const h = solveHair(def, R, p, lag);
+    return [...(h.ahoge ?? []), ...(h.hidden ? [] : h.drills.flatMap((x) => [x.root, x.tip]))];
+  };
+  const rest = points({});
+  return [...new Set(names)].map((name): RigSpring => {
+    const c = B.opts.springs?.find((x) => x.name === name);
+    if (!c) return { name, hz: 1, zeta: 1, clamp: 0, step: 0, move: () => 0 };
+    // (the first channel sets the grid of all: `springs`)
+    return {
+      name, hz: c.hz, zeta: c.zeta, window: c.window, rate: B.opts.springs![0]!.rate, clamp: c.clamp, step: STEP[c.follows],
+      move: (lag) => points({ [name]: lag }).reduce((m, q, i) => Math.max(m, Math.hypot(q[0] - rest[i]![0], q[1] - rest[i]![1])), 0),
+    };
+  });
+}
+
 // ---------- GPU ----------
 
 /** The geometries of the hair, by their data (made once, shared by every figure). */
@@ -271,20 +299,7 @@ export function hairShellGeo(S: HairGpu['shell']): THREE.BufferGeometry {
       uv.push(u, 1);
       rest.push(x, yBot - S.lift, z);
     }
-    const idx: number[] = [], stride = cols + 1;
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        const a = j * stride + i, b = a + 1, c = (j + 1) * stride + i, d = c + 1;
-        idx.push(a, b, c, b, d, c);
-      }
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    geo.setAttribute('aRest', new THREE.Float32BufferAttribute(rest, 3));
-    geo.setIndex(idx);
-    geo.computeVertexNormals();
-    return geo;
+    return smoothGeo(gridIndex(cols + 1, rows + 1, [0, 1, 2, 1, 3, 2]), { position: pos, uv, aRest: rest });
   });
 }
 
@@ -320,21 +335,8 @@ export function hairTuftGeo(t: Tuft, segs = 14): THREE.BufferGeometry {
       rest.push(v.x, v.y, v.z);
     }
   }
-  const idx: number[] = [], stride = ringPts + 1;
-  for (let j = 0; j < segs; j++) {
-    for (let i = 0; i < ringPts; i++) {
-      const a = j * stride + i, b = a + 1, c = (j + 1) * stride + i, d = c + 1;
-      // outward winding, so the inverted hull wraps round every tuft
-      idx.push(a, c, b, b, c, d);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('aRest', new THREE.Float32BufferAttribute(rest, 3));
-  geo.setIndex(idx);
-  geo.computeVertexNormals();
-  return geo;
+  // outward winding, so the inverted hull wraps round every tuft
+  return smoothGeo(gridIndex(ringPts + 1, segs + 1, [0, 2, 1, 1, 2, 3]), { position: pos, uv, aRest: rest });
 }
 
 /** The tufts of a list (bangs, locks) as one mesh (head space). */
@@ -362,9 +364,6 @@ export function hairClipGeo(C: NonNullable<HairGpu['clip']>): THREE.BufferGeomet
   });
 }
 
-const glf = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
-const v3 = (v: readonly number[]) => `vec3(${v.map(glf).join(', ')})`;
-
 /** The cel shader of the hair (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it in a figure
  *  layer). Its geometry needs `aRest` (the strands and the gloss are in rest coordinates). */
 export function hairMat(L: HairLook): THREE.ShaderMaterial {
@@ -388,15 +387,13 @@ export function hairMat(L: HairLook): THREE.ShaderMaterial {
       varying vec3 vRest;
       varying vec2 vUv;
       void main() {
-        vec3 n = gl_FrontFacing ? normalize(vN) : -normalize(vN);
-        vec3 L = normalize(${v3(L.light)});
-        float ndl = dot(n, L);
+        ${celHead(L.light)}
         float rim = 1.0 - abs(n.z);
-        vec3 ink = ${v3(L.ink)};
-        vec3 paper = ${v3(L.paper)};
-        vec3 lit = ${v3(L.lit)};
-        vec3 shd = ${v3(L.shade)};
-        vec3 deep = ${v3(L.deep)};
+        vec3 ink = ${vec3(L.ink)};
+        vec3 paper = ${vec3(L.paper)};
+        vec3 lit = ${vec3(L.lit)};
+        vec3 shd = ${vec3(L.shade)};
+        vec3 deep = ${vec3(L.deep)};
         vec3 col = ndl > ${glf(L.steps.lit)} ? lit : shd;
         ${L.nape ? `if (vRest.y > ${glf(L.nape.y)} && ndl < ${glf(L.nape.ndl)}) col = shd;` : ''}
         if (ndl < ${glf(L.steps.deep)}) col = deep;
@@ -427,32 +424,13 @@ export function hairMat(L: HairLook): THREE.ShaderMaterial {
 }
 
 /** The cel shader of an accessory (see `hairMat`). */
-export function hairClipMat(L: ClipLook): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
-    vertexShader: `
-      varying vec3 vN;
-      void main() {
-        vN = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }
-    `,
-    fragmentShader: `
-      varying vec3 vN;
-      void main() {
-        vec3 n = gl_FrontFacing ? normalize(vN) : -normalize(vN);
-        vec3 L = normalize(${v3(L.light)});
-        float ndl = dot(n, L);
+export const hairClipMat = (L: ClipLook) => celMat(L.light, `
         float rim = 1.0 - abs(n.z);
-        vec3 ink = ${v3(L.ink)};
-        vec3 lit = ${v3(L.lit)};
-        vec3 shd = ${v3(L.shade)};
+        vec3 ink = ${vec3(L.ink)};
+        vec3 lit = ${vec3(L.lit)};
+        vec3 shd = ${vec3(L.shade)};
         vec3 col = rim > ${glf(L.rim)} ? ink : (ndl > ${glf(L.step)} ? lit : shd);
-        gl_FragColor = vec4(col, 1.0);
-      }
-    `,
-  });
-}
+        gl_FragColor = vec4(col, 1.0);`);
 
 /** The blade of an ahoge (n points, odd: one side up to the tip, the other back) smoothed with `sub` points a
  *  segment: a fill (0..n*sub-1) and its ink rim (n*sub..2n*sub-1), each a strip of quads closed by the tip's

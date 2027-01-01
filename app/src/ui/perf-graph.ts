@@ -8,7 +8,7 @@
 
 import { readTokens } from 'soulwindow/runtime';
 import { onTheme } from './soulwindow';
-import { envOf, GpuTimer, profilerAvailable, reportText, startProfile, verdictOf, type FrameStats, type ProfileReport, type ProfileRow } from './perf-probe';
+import { envOf, GpuTimer, reportText, startProfile, verdictOf, type FrameStats, type ProfileReport, type ProfileRow } from './perf-probe';
 
 export type PerfGraphMode = 'frametime' | 'fps';
 
@@ -161,10 +161,6 @@ export class PerfGraph {
       e.stopPropagation();
       void this.profile(PerfGraph.PROFILE_MS);
     });
-    if (this.btnProfile && !profilerAvailable()) {
-      this.btnProfile.disabled = true;
-      this.btnProfile.title = 'No JS Self-Profiling API: open the studio from the dev server (it sends Document-Policy: js-profiling)';
-    }
   }
 
   toggle(): boolean {
@@ -288,10 +284,10 @@ export class PerfGraph {
     }
     const p = await run.stop();
     const frames = frameStats(run.render, run.gaps, run.gpu);
-    const busyPct = (100 * p.busyMs) / p.runMs;
+    const busyPct = p.busyMs === null ? null : +((100 * p.busyMs) / p.runMs).toFixed(1);
     const report: ProfileReport = {
       at: new Date().toISOString(), project: this.projectId, from: +run.t0.toFixed(2), to: +this.t.toFixed(2),
-      runMs: Math.round(p.runMs), busyPct: +busyPct.toFixed(1), frames, files: p.files, functions: p.functions, totals: p.totals,
+      runMs: Math.round(p.runMs), busyPct, frames, files: p.files, functions: p.functions, totals: p.totals,
       verdict: verdictOf(frames, busyPct), env: envOf(this.gl),
     };
     this.showProfile(report);
@@ -321,7 +317,7 @@ export class PerfGraph {
     const f = r.frames;
     const head = document.createElement('p');
     head.textContent = `${r.from.toFixed(1)}–${r.to.toFixed(1)} s · ${f.fps.toFixed(1)} fps · frame ${f.intervalMs.toFixed(1)} ms (p90 ${f.intervalP90.toFixed(1)}) · `
-      + `JS ${f.renderMs.toFixed(1)} ms (p90 ${f.renderP90.toFixed(1)}) · WebGL GPU ${f.gpuMs === null ? 'n/a' : `${f.gpuMs.toFixed(1)} ms`} · JS ran ${r.busyPct.toFixed(0)}% of the run`;
+      + `JS ${f.renderMs.toFixed(1)} ms (p90 ${f.renderP90.toFixed(1)}) · WebGL GPU ${f.gpuMs === null ? 'n/a' : `${f.gpuMs.toFixed(1)} ms`}${r.busyPct === null ? '' : ` · JS ran ${r.busyPct.toFixed(0)}% of the run`}`;
     const verdict = Object.assign(document.createElement('p'), { className: 'nle-perf-profile-verdict', textContent: r.verdict });
     const table = (title: string, rows: ProfileRow[], n: number) => {
       const t = document.createElement('table');
@@ -346,6 +342,22 @@ export class PerfGraph {
       );
     });
     el.replaceChildren(copy, head, verdict, table('Self time by file', r.files, 8), table('Self time', r.functions, 12), table('Total time', r.totals, 12), note);
+  }
+
+  /** Writes the two chips and returns the frame rate and the tones, which the stats rows use too. */
+  private updateChips(currentFps: number | undefined, intervalMs: number, renderMs: number) {
+    const fpsVal = currentFps ?? (intervalMs > 0 ? 1000 / intervalMs : 60);
+    const fpsTone = fpsVal >= 55 ? 'ok' : fpsVal >= 30 ? 'warn' : 'err';
+    const cpuTone = renderMs <= 16.67 ? 'ok' : renderMs <= 33.33 ? 'warn' : 'err';
+    if (this.chipFps) {
+      this.chipFps.textContent = `${fpsVal.toFixed(1)} FPS`;
+      this.chipFps.className = CHIP[fpsTone];
+    }
+    if (this.chipCpu) {
+      this.chipCpu.textContent = `${renderMs.toFixed(1)} ms`;
+      this.chipCpu.className = CHIP[cpuTone];
+    }
+    return { fpsVal, fpsTone, cpuTone } as const;
   }
 
   private draw(renderMs: number, intervalMs: number, currentFps?: number) {
@@ -453,17 +465,7 @@ export class PerfGraph {
       // Throttled DOM text update
       if (now - this.lastDomUpdateT > 100) {
         this.lastDomUpdateT = now;
-        const fpsVal = currentFps ?? (intervalMs > 0 ? 1000 / intervalMs : 60);
-        const fpsTone = fpsVal >= 55 ? 'ok' : fpsVal >= 30 ? 'warn' : 'err';
-        const cpuTone = renderMs <= 16.67 ? 'ok' : renderMs <= 33.33 ? 'warn' : 'err';
-        if (this.chipFps) {
-          this.chipFps.textContent = `${fpsVal.toFixed(1)} FPS`;
-          this.chipFps.className = CHIP[fpsTone];
-        }
-        if (this.chipCpu) {
-          this.chipCpu.textContent = `${renderMs.toFixed(1)} ms`;
-          this.chipCpu.className = CHIP[cpuTone];
-        }
+        const { cpuTone } = this.updateChips(currentFps, intervalMs, renderMs);
 
         // Stats grid rows
         if (this.valCpu) {
@@ -549,17 +551,7 @@ export class PerfGraph {
 
       if (now - this.lastDomUpdateT > 100) {
         this.lastDomUpdateT = now;
-        const fpsVal = currentFps ?? (intervalMs > 0 ? 1000 / intervalMs : 60);
-        const fpsTone = fpsVal >= 55 ? 'ok' : fpsVal >= 30 ? 'warn' : 'err';
-        const cpuTone = renderMs <= 16.67 ? 'ok' : renderMs <= 33.33 ? 'warn' : 'err';
-        if (this.chipFps) {
-          this.chipFps.textContent = `${fpsVal.toFixed(1)} FPS`;
-          this.chipFps.className = CHIP[fpsTone];
-        }
-        if (this.chipCpu) {
-          this.chipCpu.textContent = `${renderMs.toFixed(1)} ms`;
-          this.chipCpu.className = CHIP[cpuTone];
-        }
+        const { fpsVal, fpsTone } = this.updateChips(currentFps, intervalMs, renderMs);
 
         if (this.valCpu) {
           this.valCpu.textContent = `${fpsVal.toFixed(1)} FPS`;

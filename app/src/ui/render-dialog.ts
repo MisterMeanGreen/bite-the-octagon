@@ -1,9 +1,12 @@
 // WinForms / DAW Render & Export Dialog for pve-next NLE
 // Triggers WebCodecs direct GPU video encoding or headless backend render with live progress.
-import { rationalRate } from '@pve/core';
+import { newRunId, rationalRate, renderOutput } from '@pve/core';
 import type { Engine, TimelineEntry } from '@pve/engine/engine';
+import { fetchInputs } from '../inputs';
 import { apiJson, apiUrl, postJson } from './api';
-import { needsRender, PIPELINE_SCALES, renderTargets, scaleFor, type RenderPipeline, type RenderTargets } from './render-options';
+import type { ExportedFile, ExportSink } from './export-sink';
+import { isPipeline, needsRender, PIPELINE_SCALES, renderTargets, scaleFor, type RenderPipeline, type RenderTargets } from './render-options';
+import { pickSaveFiles, type SaveFile } from './save-files';
 import { WebCodecsUpload } from './webcodecs-session';
 
 export interface ClipProgressItem {
@@ -73,6 +76,22 @@ function statusBadge(c: ClipProgressItem, hasOnDisk: boolean, pct: number): stri
   return '<span class="daw-chip daw-chip--ok" title="Rendered from the current code and data">✓ Rendered</span>';
 }
 
+/** What the cells of a clip row show. */
+function clipCells(c: ClipProgressItem) {
+  const onDisk = !!c.hasSegment && (c.sizeBytes ?? 0) > 0, done = c.status === 'done', pct = c.percent ?? (done ? 100 : 0);
+  return {
+    onDisk, done, pct,
+    badge: statusBadge(c, onDisk, pct),
+    disk: onDisk
+      ? `<span class="nle-disk-size" title="${c.segFile ?? 'Segment on disk'}">${((c.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1)} MB</span>`
+      : '<span class="nle-disk-none">—</span>',
+    actions: `
+              <button class="win-button ds-btn-xs" data-render-clip="${c.id}" title="Render only ${c.id}">Render</button>
+              ${onDisk ? `<button class="win-button ds-btn-xs daw-btn-err daw-btn-ghost" data-delete-clip="${c.id}" title="Delete ${c.id} segment from disk">✕</button>` : ''}
+            `,
+  };
+}
+
 const STORAGE_KEY_PIPELINE = 'pve:render-pipeline';
 const STORAGE_KEY_QUALITY = 'pve:render-quality';
 const STORAGE_KEY_SCALE = 'pve:render-scale';
@@ -120,6 +139,10 @@ export class RenderDialog {
   private pillDismissTimer: number | null = null;
   /** The last output of a run, from the repository root (`projects/<id>/out/render/...`). */
   private lastOutputFile: string | null = null;
+  /** Reads the last output when the browser saved it (`lastOutputFile` is null then). */
+  private lastSaved: (() => Promise<Blob>) | null = null;
+  /** The object URL of the saved file that plays in a tab. */
+  private playUrl = '';
   /** The master MP4 at the selected scale, from the repository root. */
   private finalMp4Path: string | null = null;
   /** The scale that the person chose (saved). The select shows it when the pipeline renders it, else 1×. */
@@ -162,6 +185,7 @@ export class RenderDialog {
                 <label for="render-pipeline-select">Export Engine:</label>
                 <select id="render-pipeline-select" class="input-field ds-select">
                   <option value="webcodecs">⚡ WebCodecs Hardware (Direct GPU Encode · Fast MP4)</option>
+                  <option value="browser">⚡ WebCodecs in the Browser (Saves the MP4 where you choose · No FFmpeg)</option>
                   <option value="ffmpeg">Master Pipeline (Lossless FFV1 Segments + FFmpeg)</option>
                 </select>
               </div>
@@ -322,7 +346,7 @@ export class RenderDialog {
   private initSavedSettings() {
     try {
       const savedPipeline = localStorage.getItem(STORAGE_KEY_PIPELINE);
-      if (savedPipeline && (savedPipeline === 'webcodecs' || savedPipeline === 'ffmpeg')) {
+      if (isPipeline(savedPipeline)) {
         this.pipelineSelect.value = savedPipeline;
       } else {
         this.pipelineSelect.value = typeof VideoEncoder !== 'undefined' ? 'webcodecs' : 'ffmpeg';
@@ -358,12 +382,12 @@ export class RenderDialog {
 
   /** True when a run would use WebCodecs: the pipeline select says so and the page can encode. Else the run uses pve render. */
   private canWebCodecs(): boolean {
-    return this.pipelineSelect.value === 'webcodecs' && typeof VideoEncoder !== 'undefined' && !!this.opts.engine && !!this.opts.canvas;
+    return this.pipelineSelect.value !== 'ffmpeg' && typeof VideoEncoder !== 'undefined' && !!this.opts.engine && !!this.opts.canvas;
   }
 
   /** The pipeline that a run uses (the select, or the master pipeline when the page cannot encode). */
   private pipeline(): RenderPipeline {
-    return this.canWebCodecs() ? 'webcodecs' : 'ffmpeg';
+    return this.canWebCodecs() && isPipeline(this.pipelineSelect.value) ? this.pipelineSelect.value : 'ffmpeg';
   }
 
   /** Disables the scales that the pipeline of a run does not render, and selects the preferred scale or 1×. */
@@ -466,7 +490,8 @@ export class RenderDialog {
 
     this.overlayEl.querySelector('#btn-play-result')?.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (this.lastOutputFile) window.open(`/${this.lastOutputFile}`, '_blank');
+      if (this.lastSaved) void this.playSaved(this.lastSaved);
+      else if (this.lastOutputFile) window.open(`/${this.lastOutputFile}`, '_blank');
     });
 
     this.overlayEl.querySelector('#btn-open-final-mp4')?.addEventListener('click', (e) => {
@@ -698,85 +723,45 @@ export class RenderDialog {
       this.syncSelectAllCheckbox();
     }
 
-    let renderedCount = 0;
-    let staleCount = 0;
+    const rows = clips.map((c) => ({ c, cells: clipCells(c) }));
+    const renderedCount = rows.filter(({ cells }) => cells.onDisk && cells.done).length;
+    const staleCount = clips.filter((c) => c.isStale || c.isUnknown).length;
 
     // If rows already exist in DOM, update cells in-place so checkbox selections are NEVER reset by polling
     if (this.clipTableBody.children.length === clips.length) {
-      for (const c of clips) {
-        const hasOnDisk = !!c.hasSegment && (c.sizeBytes ?? 0) > 0;
-        if (hasOnDisk && c.status === 'done') renderedCount++;
-        if (c.isStale || c.isUnknown) staleCount++;
-
-        const isDone = c.status === 'done';
-        const pct = c.percent ?? (isDone ? 100 : 0);
-
+      for (const { c, cells } of rows) {
         const row = this.clipTableBody.querySelector(`#row-clip-${c.id}`);
         if (row) {
           const diskEl = row.querySelector('.nle-col-disk');
-          if (diskEl) {
-            diskEl.innerHTML = hasOnDisk
-              ? `<span class="nle-disk-size" title="${c.segFile ?? 'Segment on disk'}">${((c.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1)} MB</span>`
-              : '<span class="nle-disk-none">—</span>';
-          }
+          if (diskEl) diskEl.innerHTML = cells.disk;
           const fill = row.querySelector<HTMLElement>(`#fill-clip-${c.id}`);
           if (fill) {
-            fill.style.width = `${pct}%`;
-            fill.classList.toggle('nle-fill-done', isDone);
+            fill.style.width = `${cells.pct}%`;
+            fill.classList.toggle('nle-fill-done', cells.done);
           }
           const badge = row.querySelector(`#badge-clip-${c.id}`);
-          if (badge) {
-            badge.innerHTML = statusBadge(c, hasOnDisk, pct);
-          }
+          if (badge) badge.innerHTML = cells.badge;
           const actionsEl = row.querySelector('.nle-col-actions');
-          if (actionsEl) {
-            const deleteBtn = hasOnDisk
-              ? `<button class="win-button ds-btn-xs daw-btn-err daw-btn-ghost" data-delete-clip="${c.id}" title="Delete ${c.id} segment from disk">✕</button>`
-              : '';
-            actionsEl.innerHTML = `
-              <button class="win-button ds-btn-xs" data-render-clip="${c.id}" title="Render only ${c.id}">Render</button>
-              ${deleteBtn}
-            `;
-          }
+          if (actionsEl) actionsEl.innerHTML = cells.actions;
         }
       }
       this.bindTableActionButtons();
     } else {
       let html = '';
-      for (const c of clips) {
-        const hasOnDisk = !!c.hasSegment && (c.sizeBytes ?? 0) > 0;
-        if (hasOnDisk && c.status === 'done') renderedCount++;
-        if (c.isStale || c.isUnknown) staleCount++;
-
-        const isDone = c.status === 'done';
-        const pct = c.percent ?? (isDone ? 100 : 0);
-
-        const badgeHtml = statusBadge(c, hasOnDisk, pct);
-
-        const diskSizeText = hasOnDisk
-          ? `<span class="nle-disk-size" title="${c.segFile ?? 'Segment on disk'}">${((c.sizeBytes ?? 0) / (1024 * 1024)).toFixed(1)} MB</span>`
-          : '<span class="nle-disk-none">—</span>';
-
-        const deleteBtn = hasOnDisk
-          ? `<button class="win-button ds-btn-xs daw-btn-err daw-btn-ghost" data-delete-clip="${c.id}" title="Delete ${c.id} segment from disk">✕</button>`
-          : '';
-
+      for (const { c, cells } of rows) {
         html += `
           <tr class="nle-scene-row" id="row-clip-${c.id}">
             <td style="text-align:center"><input type="checkbox" class="nle-clip-cb" data-clip="${c.id}" ${this.selectedClipIds.has(c.id) ? 'checked' : ''}></td>
             <td class="nle-col-clip"><strong>${c.id}</strong></td>
             <td class="nle-col-frames">${c.f0}–${c.f1} (${c.total}f)</td>
-            <td class="nle-col-disk">${diskSizeText}</td>
+            <td class="nle-col-disk">${cells.disk}</td>
             <td class="nle-col-prog">
               <div class="ds-progress-track ds-progress-track--thin">
-                <div class="ds-progress-fill ${isDone ? 'nle-fill-done' : ''}" id="fill-clip-${c.id}" style="width:${pct}%"></div>
+                <div class="ds-progress-fill ${cells.done ? 'nle-fill-done' : ''}" id="fill-clip-${c.id}" style="width:${cells.pct}%"></div>
               </div>
             </td>
-            <td class="nle-col-status" id="badge-clip-${c.id}">${badgeHtml}</td>
-            <td class="nle-col-actions" style="text-align:right">
-              <button class="win-button ds-btn-xs" data-render-clip="${c.id}" title="Render only ${c.id}">Render</button>
-              ${deleteBtn}
-            </td>
+            <td class="nle-col-status" id="badge-clip-${c.id}">${cells.badge}</td>
+            <td class="nle-col-actions" style="text-align:right">${cells.actions}</td>
           </tr>
         `;
       }
@@ -831,6 +816,27 @@ export class RenderDialog {
     this.overallText.textContent = reason;
   }
 
+  /** Shows the files of a finished run in the result box. A file that the browser saved has a name only, no path to copy. */
+  private showResult(text: string, file: string | null, saved: (() => Promise<Blob>) | null = null) {
+    this.lastOutputFile = saved ? null : file;
+    this.lastSaved = saved;
+    this.resultSection.classList.remove('sw-hidden');
+    this.resultSection.querySelector('#render-result-path')!.textContent = text;
+    this.resultSection.querySelector('#btn-copy-result-path')!.classList.toggle('sw-hidden', !!saved);
+  }
+
+  /** Plays a file that the browser saved in a new tab. */
+  private async playSaved(read: () => Promise<Blob>) {
+    try {
+      // (the URL lives until the next play: the player of the tab reads the file through it)
+      URL.revokeObjectURL(this.playUrl);
+      this.playUrl = URL.createObjectURL(await read());
+      window.open(this.playUrl, '_blank');
+    } catch {
+      this.overallText.textContent = 'The file was moved or deleted: open it from its folder.';
+    }
+  }
+
   /** Puts the dialog, the floating pill and the timeline in the start state of a run. */
   private beginRun(kind: keyof typeof RUN_START) {
     const s = RUN_START[kind];
@@ -847,6 +853,26 @@ export class RenderDialog {
     this.pillTextEl.textContent = s.pill;
     if (!this.isOpen) this.showFloatingPill();
     this.opts.onRenderStateChange?.({ active: true, stage: s.stage, percent: s.percent });
+  }
+
+  /** The dialog, the pill and the studio at the end of a run that made its file. `pill`: the text of the floating pill. */
+  private completeRun(text: string, pill: string, shown: Parameters<RenderDialog['showResult']>, outputFile: string | undefined) {
+    this.isRendering = false;
+    this.webCodecsActive = false;
+    this.updateControls();
+    this.statusText.className = 'daw-chip daw-chip--ok';
+    this.statusText.textContent = 'COMPLETE';
+    this.overallBar.style.width = '100%';
+    this.overallText.textContent = text;
+    this.showResult(...shown);
+
+    this.floatingPillEl.className = 'nle-render-floating-pill nle-render-floating-pill--done';
+    this.pillTextEl.textContent = pill;
+    if (!this.isOpen) this.showFloatingPill();
+    this.pillDismissTimer = window.setTimeout(() => this.hideFloatingPill(), 8000);
+
+    this.opts.onRenderStateChange?.({ active: false, stage: 'complete', percent: 100, outputFile });
+    void this.fetchStatus();
   }
 
   /** Ends a run that failed: error chip and error state. Returns the message of `err`. */
@@ -881,7 +907,6 @@ export class RenderDialog {
       this.showNothingToRender(targets.reason ?? 'Nothing to render.');
       return;
     }
-    this.beginRun('webcodecs');
     const fps = this.opts.fps ?? 30;
     // one preview file per span: a clip between two selected clips is never encoded
     const spans = targets.ranges.map(([a, b]) => [Math.round(a * fps), Math.round(b * fps)] as [number, number]).filter(([a, b]) => b > a);
@@ -889,17 +914,35 @@ export class RenderDialog {
     const scale = parseFloat(this.scaleSelect.value) || 1;
     const targetW = Math.round(1920 * scale);
     const targetH = Math.round(1080 * scale);
+    const rate = rationalRate(fps);
+    const toBrowser = this.pipeline() === 'browser';
     const quality = this.qualitySelect.value;
     const samples = quality === 'auto' ? { min: 4, max: 324, tol: 3, refine: 'tiles' as const } : (Number(quality) || 1);
 
-    let upload: WebCodecsUpload | null = null;
+    let files: SaveFile[] = [];
+    if (toBrowser) {
+      // (the first await of the click: the dialogs of the browser open only in a click)
+      try {
+        const names = spans.map(([f0, f1]) => renderOutput({ project: this.opts.projectId, purpose: 'preview', scale, f0, f1, frames: f1, runId: newRunId() }).file.split('/').pop()!);
+        const picked = await pickSaveFiles(names);
+        if (!picked) return;
+        files = picked;
+      } catch (err) {
+        this.overallText.textContent = this.failRun(err);
+        this.progressSection.classList.remove('sw-hidden');
+        return;
+      }
+    }
+    this.beginRun('webcodecs');
+
+    let sink: ExportSink | null = null;
     let encoder: VideoEncoder | null = null;
     try {
       const tStart = performance.now();
       let lastUiTime = tStart;
       let lastActiveClipId: string | null = null;
       let done = 0;
-      const outputs: { outputFile: string; size: number }[] = [];
+      const outputs: ExportedFile[] = [];
       const clipProgressMap = new Map<string, { percent: number; status: 'pending' | 'rendering' | 'done' }>();
       let offscreenCanvas: HTMLCanvasElement | null = null;
       let offscreenCtx: CanvasRenderingContext2D | null = null;
@@ -910,12 +953,14 @@ export class RenderDialog {
         offscreenCtx = offscreenCanvas.getContext('2d', { alpha: false });
       }
 
+      const openSink = toBrowser ? await this.browserSinks(files, rate) : (f0: number, f1: number) => WebCodecsUpload.start(this.opts.projectId, rate, f0, f1, scale);
+
       for (const [f0, f1] of spans) {
         if (this.cancelRequested) break;
-        const span = await WebCodecsUpload.start(this.opts.projectId, rationalRate(fps), f0, f1, scale);
-        upload = span;
+        const span = await openSink(f0, f1);
+        sink = span;
         const spanEncoder = new VideoEncoder({
-          output: (chunk) => span.push(chunk),
+          output: (chunk, meta) => span.push(chunk, meta),
           error: (err) => console.error('VideoEncoder error:', err),
         });
         encoder = spanEncoder;
@@ -945,7 +990,7 @@ export class RenderDialog {
           }
           if (this.cancelRequested) break;
 
-          // Network chunk backpressure
+          // Network or disk backpressure
           if (span.pendingBytes >= 1024 * 1024) await span.flush();
           if (this.cancelRequested) break;
 
@@ -1027,13 +1072,13 @@ export class RenderDialog {
         this.opts.onRenderStateChange?.({ active: true, stage: 'encoding', percent: Math.round((done / totalFrames) * 100) });
 
         outputs.push(await span.finish());
-        upload = null;
+        sink = null;
         encoder = null;
       }
 
       if (this.cancelRequested) {
         if (encoder && encoder.state !== 'closed') encoder.close();
-        await upload?.cancel();
+        await sink?.cancel();
         this.statusText.className = 'daw-chip daw-chip--warn';
         this.statusText.textContent = 'CANCELLED';
         this.pillTextEl.textContent = 'Export cancelled';
@@ -1045,44 +1090,39 @@ export class RenderDialog {
         return;
       }
 
-      this.isRendering = false;
-      this.webCodecsActive = false;
-      this.updateControls();
-      this.statusText.className = 'daw-chip daw-chip--ok';
-      this.statusText.textContent = 'COMPLETE';
-      this.overallBar.style.width = '100%';
-      this.overallText.textContent = `Rendered & encoded in ${((performance.now() - tStart) / 1000).toFixed(1)}s`
-        + (outputs.length > 1 ? ` · ${outputs.length} separate preview files (one per span)` : ' · preview file');
-
-      this.resultSection.classList.remove('sw-hidden');
-      const pathEl = this.resultSection.querySelector('#render-result-path')!;
-      const bytes = outputs.reduce((n, o) => n + o.size, 0);
-      const mb = (bytes / (1024 * 1024)).toFixed(1);
-      pathEl.textContent = outputs.map((o) => `${o.outputFile} (${(o.size / (1024 * 1024)).toFixed(1)} MB)`).join('\n');
-      this.lastOutputFile = outputs[0]?.outputFile ?? null;
-
-      // Update floating pill for completed state
-      this.floatingPillEl.className = 'nle-render-floating-pill nle-render-floating-pill--done';
-      this.pillTextEl.textContent = `✓ Export ready (${mb} MB)`;
-      if (!this.isOpen) this.showFloatingPill();
-      this.pillDismissTimer = window.setTimeout(() => this.hideFloatingPill(), 8000);
-
-      this.opts.onRenderStateChange?.({
-        active: false,
-        stage: 'complete',
-        percent: 100,
-        outputFile: this.lastOutputFile ?? undefined,
-      });
-      void this.fetchStatus();
+      const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1), first = outputs[0];
+      this.completeRun(
+        `Rendered & encoded in ${((performance.now() - tStart) / 1000).toFixed(1)}s`
+          + (outputs.length > 1 ? ` · ${outputs.length} separate preview files (one per span)` : ' · preview file')
+          + (outputs.some((o) => o.silent) ? ' · no sound: the mix file is missing' : ''),
+        `✓ Export ready (${mb(outputs.reduce((n, o) => n + o.size, 0))} MB)`,
+        [outputs.map((o) => `${o.outputFile} (${mb(o.size)} MB)`).join('\n'), first?.outputFile ?? null, first?.read],
+        first?.outputFile,
+      );
     } catch (err) {
       if (encoder && encoder.state !== 'closed') encoder.close();
-      void upload?.cancel();
+      void sink?.cancel();
       const message = this.failRun(err);
       this.overallText.textContent = message;
       this.floatingPillEl.className = 'nle-render-floating-pill nle-render-floating-pill--err';
       this.pillTextEl.textContent = `⚠ Export failed: ${message}`;
       this.pillDismissTimer = window.setTimeout(() => this.hideFloatingPill(), 5000);
     }
+  }
+
+  /**
+   * Opens the sinks of an export that the page writes alone, one per span in the order of `files`. The first one loads the mix,
+   * and all share it.
+   */
+  private async browserSinks(files: SaveFile[], rate: [number, number]): Promise<(f0: number, f1: number) => Promise<ExportSink>> {
+    const { BrowserExport, loadMix } = await import('./browser-export');
+    let loaded: ReturnType<typeof loadMix> | undefined;
+    const mix = () => (loaded ??= fetchInputs().then((i) => loadMix(i.mix)));
+    let next = 0;
+    return (f0, f1) => {
+      this.statusText.textContent = '⚡ ENCODING THE SOUND...';
+      return BrowserExport.start({ rate, f0, f1, mix, file: files[next++]!, cancelled: () => this.cancelRequested });
+    };
   }
 
   private async startBackendRender(explicitClips?: string[]) {
@@ -1176,32 +1216,8 @@ export class RenderDialog {
     }
 
     if (data.status === 'complete') {
-      this.isRendering = false;
-      this.webCodecsActive = false;
-      this.updateControls();
-      this.statusText.className = 'daw-chip daw-chip--ok';
-      this.statusText.textContent = 'COMPLETE';
-      this.overallBar.style.width = '100%';
-      this.overallText.textContent = 'All frames rendered and encoded.';
-
-      this.resultSection.classList.remove('sw-hidden');
-      const pathEl = this.resultSection.querySelector('#render-result-path')!;
-      if (data.outputFile) this.lastOutputFile = data.outputFile;
-      pathEl.textContent = data.outputFile ?? this.lastOutputFile ?? '';
-
-      this.floatingPillEl.className = 'nle-render-floating-pill nle-render-floating-pill--done';
-      this.pillTextEl.textContent = '✓ Render Complete';
-      if (!this.isOpen) this.showFloatingPill();
-      this.pillDismissTimer = window.setTimeout(() => this.hideFloatingPill(), 8000);
-
-      this.opts.onRenderStateChange?.({
-        active: false,
-        stage: 'complete',
-        percent: 100,
-        outputFile: data.outputFile,
-      });
-
-      void this.fetchStatus();
+      const file = data.outputFile ?? this.lastOutputFile;
+      this.completeRun('All frames rendered and encoded.', '✓ Render Complete', [file ?? '', file], data.outputFile);
       return;
     }
 

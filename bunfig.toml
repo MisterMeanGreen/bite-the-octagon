@@ -1,5 +1,5 @@
 # Bite the Octagon edition.
 [test]
 # Lyric-Sync is a copy inside this repository (upstream pve has it as a sibling folder): its tests run in its own folder.
-# api.test.ts looks for uses of engine exports in the videos of upstream pve, which this repository does not hold.
-pathIgnorePatterns = ["Lyric-Sync/**", "packages/cli/test/api.test.ts"]
+# api.test.ts reads the videos of upstream pve, and glyphstrokes, textmorph and typeset the fonts of one: this repository does not hold them.
+pathIgnorePatterns = ["Lyric-Sync/**", "packages/cli/test/api.test.ts", "packages/engine/test/glyphstrokes.test.ts", "packages/engine/test/textmorph.test.ts", "packages/engine/test/typeset.test.ts"]

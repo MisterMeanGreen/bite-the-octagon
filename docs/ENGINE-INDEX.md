@@ -19,7 +19,7 @@ The assets of a project as a scene asks for them. The project lists its files in
 Music analysis of the song (beats from generated/timing.ai.json, envelopes and onsets from generated/features.json, sections from user_input/lyrics.calibrated.json) sampled at arbitrary song time.
 
 - class `class AudioData` audio.ts:27
-  - duration, bpm, beats, downbeats, sections, onsets, env(), envPeak(), hit(), events(), lastHit(), nextHit(), hitCount(), sample(), beatAt(), timeOfBeat(), barAt(), nearestBeat(), section()
+  - duration, bpm, beats, downbeats, sections, onsets, env(), envPeak(), hit(), events(), times(), lastHit(), nextHit(), hitCount(), sample(), beatAt(), timeOfBeat(), barAt(), nearestBeat(), section()
 - types: `AudioInput` :4, `AudioSample` :18
 
 ## @pve/engine/bake
@@ -30,6 +30,14 @@ Noise that stays, on a software renderer (software.ts). Paper, ink wear and the 
 - class `class Bakes` bake.ts:111 — The textures of one pass.
   - update()
 - types: `BakePart` :13, `BakeGroup` :16, `BakeDeps` :103
+
+## @pve/engine/bench/figures
+
+The parts that the benchmarks of the figure modules (`figure/*.bench.ts`) share. As in `kit.ts`, engine modules load only with import() inside the functions, because `bun test` imports the bench files without a DOM.
+
+- fn `figureBench(id: string, draw: (m: Mannequin, c: CanvasRenderingContext2D, t: number) => void): EffectBench` bench/figures.ts:14 — A benchmark of figures on the GPU: each frame, `draw` draws the figures at time t between the cuts of a `Figu…
+- fn `fourFigures(pose: (i: number, t: number) => MannequinPose)` bench/figures.ts:37 — Four mannequins in a row across the picture, figure i in `pose(i, t)`: the `draw` of most figure benchmarks.
+- fn `benchStyle()` bench/figures.ts:42 — A plain figure style, black on white with a red accent.
 
 ## @pve/engine/bench/kit
 
@@ -45,20 +53,20 @@ Shared helpers for the `*.bench.ts` files. Imported by `bun test` through the re
 
 All effect benchmarks: the `bench` arrays of the `<module>.bench.ts` files next to the engine modules. Importable by `bun test`: the bench files load engine runtime code only inside setup.
 
-- const `BENCH: readonly EffectBench[]` bench/registry.ts:80
-- const `NON_EFFECT_MODULES = ['assets', 'audio', 'bake', 'cpu/noise', 'cpu/thread.worker', 'domcs…` bench/registry.ts:91 — Engine modules that do no GPU or draw work in a frame of a video: they need no bench file.
+- const `BENCH: readonly EffectBench[]` bench/registry.ts:94
+- const `NON_EFFECT_MODULES = ['assets', 'audio', 'bake', 'cpu/noise', 'cpu/thread.worker', 'domcs…` bench/registry.ts:106 — Engine modules that do no GPU or draw work in a frame of a video: they need no bench file.
 
 ## @pve/engine/bench/runner
 
 In-page GPU benchmark (docs/DESIGN.md section 12): runs the registry and one `scene.<clip id>` benchmark per loaded timeline entry against the live engine. With EXT_disjoint_timer_query_webgl2 each iteration is one TIME_ELAPSED query (meth…
 
-- fn `runBench(engine: Engine, opts: BenchOptions = {}): Promise<BenchPageResult>` bench/runner.ts:36
+- fn `runBench(engine: Engine, opts: BenchOptions = {}): Promise<BenchPageResult>` bench/runner.ts:33
 
 ## @pve/engine/bench/types
 
 Benchmark contract (docs/DESIGN.md section 12), shared by the effect bench files (`packages/engine/src/<module>.bench.ts`), the in-page runner (`bench/runner.ts`), the app hook (`window.__pve.bench`) and the CLI (`pve bench`, `pve render`).
 
-- types: `BenchMethod` :8, `BenchKind` :11, `BenchCtx` :13, `EffectBench` :23, `BenchOptions` :41, `BenchResult` :53, `BenchPageResult` :68, `BenchRecord` :76
+- types: `BenchMethod` :8, `BenchKind` :11, `BenchCtx` :13, `EffectBench` :23, `BenchOptions` :43, `BenchResult` :55, `BenchPageResult` :70, `BenchRecord` :80
 
 ## @pve/engine/blendcam
 
@@ -66,6 +74,14 @@ A perspective camera whose projection can be a blend with the orthographic proje
 
 - class `class BlendCamera extends THREE.PerspectiveCamera` blendcam.ts:10 — `mix` 0: orthographic, the frame `2 * aimDist * tan(fov / 2)` high at the distance `aimDist`; 1: the plain pe…
   - mix, aimDist, updateProjectionMatrix()
+
+## @pve/engine/canvaswarm
+
+A rehearsal of a Canvas2D scene at load. Chrome compiles a program at the first use of each kind of drawing on a GPU canvas (a line with round ends, a glow, a filter), and the picture stops for 65 to 170 ms. A Rehearsal runs the draw of a …
+
+- class `class Rehearsal` canvaswarm.ts:20
+  - pictures(), warm()
+- types: `CanvasDraw` :18
 
 ## @pve/engine/chrome2d
 
@@ -103,11 +119,11 @@ cloth: XPBD cloth solver for garments (skirts, coat tails) and straps. Determini
 
 - fn `latheMesh(base: Lathe, o: LatheMeshOpts = {}): ClothMesh` cloth.ts:55 — Build a rest ClothMesh in bone space from a Lathe surface.
 - fn `ribbonMesh(pts: readonly V3[], w: number, pinEnd = false): ClothMesh` cloth.ts:98 — Build a 2-column ribbon ClothMesh along a rest polyline `pts` of width `w` (bone space).
-- fn `solveCloth(restMesh: ClothMesh, motion: (u: number) => readonly Capsule[], o: SolveOpts = {}): ClothMesh` cloth.ts:441 — Deterministic XPBD cloth solve: replays `motion(u)` from u = 0 to u = 1 in small substeps and returns the sol…
-- fn `solveLayers(layers: readonly ClothMesh[], motion: (u: number) => readonly Capsule[], o: SolveOpts = {}, /** Options of single layers over the shared …` cloth.ts:792 — Solve a stack of garment layers (inside first, e.g. underskirt -> skirt -> coat tail -> straps).
-- fn `clearOf(inner: readonly ClothMesh[], m: ClothMesh, gap: number, depth = 40)` cloth.ts:833 — Push the points of `m` below its first row out of the meshes `inner`, to `gap` units outside them, in one pas…
-- fn `offsetCloth(inner: ClothMesh, offset: number, dropRows = 0, extendLen = 0, caps?: readonly Capsule[], capMargin = 2): ClothMesh` cloth.ts:843 — Derive a nested garment layer from a solved mesh by offsetting each vertex along its smooth outward surface n…
-- class `class ClothLathe extends Lathe` cloth.ts:956 — A solved ClothMesh wrapped as a `Lathe` so GPU renderers that bake art in rest (phi, y) space (`L.local(phi, …
+- fn `solveCloth(restMesh: ClothMesh, motion: (u: number) => readonly Capsule[], o: SolveOpts = {}): ClothMesh` cloth.ts:423 — Deterministic XPBD cloth solve: replays `motion(u)` from u = 0 to u = 1 in small substeps and returns the sol…
+- fn `solveLayers(layers: readonly ClothMesh[], motion: (u: number) => readonly Capsule[], o: SolveOpts = {}, /** Options of single layers over the shared …` cloth.ts:774 — Solve a stack of garment layers (inside first, e.g. underskirt -> skirt -> coat tail -> straps).
+- fn `clearOf(inner: readonly ClothMesh[], m: ClothMesh, gap: number, depth = 40)` cloth.ts:815 — Push the points of `m` below its first row out of the meshes `inner`, to `gap` units outside them, in one pas…
+- fn `offsetCloth(inner: ClothMesh, offset: number, dropRows = 0, extendLen = 0, caps?: readonly Capsule[], capMargin = 2): ClothMesh` cloth.ts:825 — Derive a nested garment layer from a solved mesh by offsetting each vertex along its smooth outward surface n…
+- class `class ClothLathe extends Lathe` cloth.ts:925 — A solved ClothMesh wrapped as a `Lathe` so GPU renderers that bake art in rest (phi, y) space (`L.local(phi, …
   - mesh, y0, y1, local()
 - types: `ClothMesh` :24, `LatheMeshOpts` :42, `ClothWind` :121, `SolveOpts` :128
 
@@ -239,11 +255,141 @@ The reader of the DOM interpreter (dom.ts): walks a laid-out DOM subtree and giv
 - fn `diff(a: BoxNode, b: BoxNode): Rect | null` domread.ts:482 — The part of the surface (px from its origin) that paints otherwise in display list `b` than in `a`: the union…
 - types: `Rect` :9, `Mat` :11, `TextLook` :14, `TextItem` :24, `ImgItem` :37, `Look` :40, `BoxNode` :72, `Item` :94, `ReadEnv` :111
 
+## @pve/engine/dotcast
+
+Figures in a place, on a page of dots (`dotpage`): the light of the lamps, a shadow on the floor and a mirror image in a wet one, for one figure or for a crowd. An actor is a function that draws something with its feet at (x, y). `DotCast.…
+
+- fn `lightOn(c: Cutout, x: number, y: number, { lamps, air, dark = '#14102c' }: Air, back = 0): Cutout` dotcast.ts:72 — Light on a figure as a pixel artist puts it: the row of dots next to the outline on the side of the lamp take…
+- fn `putCut(p: DotPage, { box, dots }: Cutout, x: number, y: number): void` dotcast.ts:116 — Puts a figure on the page with its feet at (x, y).
+- fn `castShadow(p: DotPage, { box, dots }: Cutout, x: number, y: number, { color = '#0c0a20', k = 0.45, lean = 0.5, long = 0.4 }: Shade = {}): void` dotcast.ts:131 — The shadow of a figure on the floor.
+- fn `castMirror(p: DotPage, { box, dots }: Cutout, x: number, y: number, t: number, { color = '#141030', k = 0.42, long = 0.5, wave = 1, where }: Wet = {}…` dotcast.ts:147 — The figure upside down in a wet floor at the time `t`: broken by small waves, and weaker with each row.
+- fn `leanOf(lamps: readonly Lamp[], x: number): number` dotcast.ts:164 — A shadow goes away from the strongest lamp near it: the `lean` of a shadow at `x`.
+- class `class DotCast<P extends DotPage &` dotcast.ts:178 — Draws actors in a place.
+  - t
+- types: `DotActor` :12, `CutBox` :15, `Cutout` :18, `Lamp` :21, `Air` :27, `Shade` :34, `Wet` :39, `Place` :49, `DotPlayer` :55
+
+## @pve/engine/dotdepth
+
+Who is in front of whom, on a page of dots (`dotpage`). A scene gives its things in any order, and says for each one where it stands: `z` is the row of its feet on the floor, and a larger `z` is nearer to us. No scene needs a sort or a hit…
+
+- class `class DotDepth<P extends DotPage &` dotdepth.ts:43
+  - t
+- fn `inDepth<T extends InDepth>(items: readonly T[]): T[]` dotdepth.ts:158 — The things from the back to the front.
+- fn `depthFaults(before: DepthFrame | null, now: DepthFrame, least = 4): DepthFault[]` dotdepth.ts:189 — The faults of the order in the frame `now`.
+- types: `InDepth` :12, `DepthItem` :24, `DepthFrame` :35, `DepthFault` :41
+
+## @pve/engine/dotfigures
+
+The check of `pve dots --figures`: a figure that is missing for a moment, or that changes its look all at once. `dotpops` sees dots and lines of code. This one knows who is who, so it also finds the join of two scenes that draw the same fi…
+
+- class `class FigureWatch` dotfigures.ts:20
+  - on, saw(), outline(), keep(), take()
+- fn `figureFaults(frames: readonly FigureFrame[]): FigureFault[]` dotfigures.ts:90 — The faults in the frames of a run, in the order of the time.
+- fn `figureReport(faults: readonly FigureFault[], frames: number, hits: readonly number[] = []): string` dotfigures.ts:116 — The list for the console.
+- types: `FigureLook` :9, `FigureFrame` :61, `FigureFault` :62
+
+## @pve/engine/dotlight
+
+Light on a page of dots (`dotpage`). A dot cannot be half bright on a coarse grid, so light is a pattern of dots or a step of colour. haze, glow one flat colour in a pattern: fog, sparks, a halo from far. veil, shine the same in LIGHT step…
+
+- fn `haze(p: DotPage, x: number, y: number, w: number, h: number, c: string, k: (x: number, y: number) => number): void` dotlight.ts:10 — Colour `c` over a box, as thick as `k(x, y)` says (0..1), in the 4 x 4 pattern.
+- fn `glow(p: DotPage, x: number, y: number, r: number, c: string, k = 0.7, flat = 1): void` dotlight.ts:18 — A round pattern of dots in one colour, thinner to its edge.
+- fn `shade(p: DotPage, x: number, y: number, w: number, h: number, to: string, k: number, where?: (x: number, y: number) => boolean): void` dotlight.ts:27 — Moves all colours of a box toward `to` by `k` (0..1).
+- const `LIGHT = 10` dotlight.ts:47 — Light has this many steps from nothing to full.
+- fn `lighted(v: number, c: number, k: number, x: number, y: number): number` dotlight.ts:50 — The dot `v` with the light `c` on it, as strong as `k` (0..1), at the place (x, y).
+- fn `fades(d: number): number` dotlight.ts:62 — How strong a light is at the part `d` (0 to 1) of its radius.
+- class `class Falloff` dotlight.ts:66 — A light that gets weaker as `(1 - d) ** power` from its middle (`d` is 0) to its edge (1), for a loop over do…
+  - floor()
+- fn `shine(p: DotPage, x: number, y: number, r: number, c: string, k = 0.6, flat = 1): void` dotlight.ts:86 — Soft light round a point: `glow` with the steps of `lighted`.
+- fn `veil(p: DotPage, x: number, y: number, w: number, h: number, c: string, k: (x: number, y: number) => number): void` dotlight.ts:103 — Soft colour over a box: `haze` in steps, so that dots are only between one step and the next one.
+- class `class DotLights` dotlight.ts:122 — All the lights of one page.
+  - dark, start(), shut(), room(), add()
+- types: `DotBox` :118
+
+## @pve/engine/dotpage
+
+A page of large dots (pixel art), drawn on the CPU: each dot is one packed colour, so a shape has hard edges from the start and a scene can read and change the dots itself. Nothing here is smooth: soft light is a dither or a colour step. D…
+
+- fn `abgr(c: string): number` dotpage.ts:23 — A colour `#rrggbb` as a dot of a page holds it (a uint32 of an ImageData).
+- fn `mix(a: string, b: string, k: number): string` dotpage.ts:51 — The colour `a` moved toward `b` by `k` (0..1), in 32 steps.
+- fn `blend(v: number, w: number, k: number): number` dotpage.ts:66 — The dot `v` moved toward the dot `w` by `k` of 32.
+- fn `toward(v: number, w: number, k: number): number` dotpage.ts:72 — The dot `v` moved toward the dot `w` by `k` (0..1), rounded for each channel.
+- fn `bright(v: number): number` dotpage.ts:78 — How bright a dot looks, 0 to 255.
+- fn `inksIn(inks: DotInks, to: string, k: number): DotInks` dotpage.ts:81 — The colours of a drawing in a light: each one moved toward `to` by `k` (0..1).
+- fn `bayer(x: number, y: number): number` dotpage.ts:88 — The place of a dot in the 4 x 4 pattern, 0 to 1.
+- fn `dither(x: number, y: number, k: number): boolean` dotpage.ts:90 — True for the share `k` (0..1) of the dots, in an even pattern: soft light with hard dots.
+- fn `turned(p: DotPage, rows: Rows, inks: DotInks, ax: number, ay: number, x: number, y: number, angle: number, size = 1): void` dotpage.ts:93 — A drawing turned by `angle` (radians, clockwise) round its point (ax, ay), which lands on (x, y), `size` time…
+- fn `spun(p: DotPage, rows: Rows, inks: DotInks, ax: number, ay: number, x: number, y: number, angle: number, size = 1): void` dotpage.ts:129 — `turned` for a figure with a face: it reads the dots from the grown drawing, so that the lines of the face st…
+- fn `dotTexture(dots: Uint32Array, w: number, h: number): THREE.DataTexture` dotpage.ts:142 — The dots as a texture of hard squares, the first row on top.
+- class `class DotPage` dotpage.ts:152 — A page of w x h dots.
+  - dots, fill(), dot(), put(), rect(), within(), each(), bands(), line(), path(), poly(), spr(), box(), cross(), rows(), show()
+- types: `DotInks` :16, `DotPoint` :17
+
+## @pve/engine/dotpops
+
+Finds what is there in one frame of a scene of dots and not in the next one: a check of a video, not a part of it. It knows who drew each dot, because the drawing methods of the page tell it, with the line of the scene that called them. So…
+
+- fn `findPops(run: PopRun): Promise<Pops>` dotpops.ts:101 — All of them in the frames of a run.
+- fn `popReport({ pops, wanted, cuts, gpu, frames }: Pops, words?: RegExp): string` dotpops.ts:143 — The list for the console: the surest faults first, and one row for all that happens in one frame.
+- types: `Pop` :13, `PopRun` :17, `Pops` :99
+
+## @pve/engine/dotscale
+
+Pictures of dots in more than one size, for a zoom that keeps hard edges and clear colours: no colour is mixed. DotShrink a whole picture with fewer dots. Each thing keeps its place and its shape, and thin lines stay. reduced one dot of a …
+
+- fn `reduced(src: Uint32Array, w: number, h: number, x: number, y: number, f: number, keep: Uint8Array, not?: Uint32Array): number` dotscale.ts:12 — The colour of the picture `src` of w x h dots round the place (x, y), for a view that shows it `f` times smal…
+- fn `apart(a: number, b: number): number` dotscale.ts:49 — How far two dots are from each other: the sum of the three channels, 0 to 765.
+- class `class DotShrink` dotscale.ts:65 — A whole picture with fewer dots (1 to 3 times).
+  - dots, of()
+- fn `finer(from: Uint32Array, w: number, h: number, to: Uint32Array): void` dotscale.ts:129 — Twice as many dots across and down, with smooth slants.
+- class `class HalfDots` dotscale.ts:147 — A page of half dots (2 w x 2 h) under a page of w x h whole dots.
+  - dots, base, clear(), whole(), all(), flush(), rect(), coarse()
+
+## @pve/engine/dotsolid
+
+Solids on a page of dots (`dotpage`), seen from a corner. A place is a list of boxes on a grid, and each dot knows how near it is, so the order of the boxes does not matter. A step along x, one along y and one up end where they started. Th…
+
+- const `STANDS: readonly Stand[]` dotsolid.ts:14 — The three ways to stand, in every direction, and the same three upside down (from 9 on).
+- fn `cellToDot(v: Cell): readonly [number, number]` dotsolid.ts:19 — Where a cell is in the picture, in dots.
+- fn `dotToCell(x: number, y: number, near: number): Cell` dotsolid.ts:21 — The cell that is seen at the dot (x, y) and is `near` steps to us.
+- const `TONES = 9` dotsolid.ts:27 — Each material has this many tones: top, left and right, and each of them plain, light (an edge) and dark (in …
+- class `class Solid` dotsolid.ts:34
+  - ink, near, flights, probe, box(), put(), done(), stairs(), arches(), windows(), tower(), tribar()
+- types: `Cell` :9, `Stand` :11, `Sheet` :30, `Flight` :32
+
+## @pve/engine/dottext
+
+Pixel art as text, for a terminal and for an agent that reads better than it sees. Two ways: letters one letter for each colour, with the list of colours under it. It is the form of a drawing in the scenes (`Rows` and `Inks`), so it can be…
+
+- const `MOST_INKS = LETTERS.length` dottext.ts:11
+- fn `letters(p: Dots, most = 24, like: Readonly<Record<string, string>> = {}): Lettered` dottext.ts:30 — The picture as letters.
+- fn `tones(p: Dots, n = 2): Rows` dottext.ts:42 — The picture in signs from dark to bright.
+- fn `ruled(rows: Rows, x = 0, y = 0): string` dottext.ts:49 — The rows with the numbers of the dots at the left and over them.
+- fn `inkLine(inks: Readonly<Record<string, string>>)` dottext.ts:55 — The colours as they are written in a scene.
+- types: `Lettered` :26
+
+## @pve/engine/dotvideo
+
+What `pve dots` has to know of a video that is drawn on a page of dots. The command runs the scenes in Bun, without a browser and without a GPU, and shows the page before it goes to the GPU. A scene that keeps its page in a field needs not…
+
+- types: `DotLetters` :11, `DotPick` :13, `DotVideo` :15
+
+## @pve/engine/dotview
+
+A view into pages of dots on the GPU: a zoom or a flight that no page can draw, because each dot of the page gets larger than a dot. A dot stays a hard square at each size, and it is averaged when it is smaller than a sample, so nothing fl…
+
+- const `DOT_VIEW = '…'` dotview.ts:14 — Shader functions of a view into a page of dots: `lookAt` and `look` read a page at a place with hard dots, `f…
+  - GLSL: `vec4 lookAt(sampler2D page, vec3 at, vec2 size, vec2 q, float n)` :15, `vec3 look(sampler2D page, vec3 at, float wide, vec2 q, float n)` :20, `float bayer(vec2 d)` :22, `float steps(float k, vec2 d)` :24, `vec3 toPage(vec3 v)` :26, `vec3 toLight(vec3 s)` :27, `float grain(vec2 c)` :29, `vec2 loose(vec2 c, float k, float size)` :31, `bool same(vec3 a, vec3 b)` :33, `vec3 focus(vec3 rough, vec3 fine, float k, vec2 c)` :35
+- class `class DotView<P extends Record<string, THREE.Texture>>` dotview.ts:40 — One pass over the full picture: its shader, its pages (they are uniforms too), its other uniforms, and the pi…
+  - draw(), dispose()
+- fn `pageTexture(dots: Uint32Array, w: number, h: number, drawn = true): THREE.DataTexture` dotview.ts:63 — The dots of a page as a texture for a view, the first row on top.
+
 ## @pve/engine/drape
 
 drape: a garment (a `Lathe` of puppet.ts: a skirt, a coat tail, a dress) that hangs over the limbs of a figure, solved for one pose at a time. No time steps and no state: the same pose always gives the same cloth, in any render order. Moti…
 
 - fn `taper(a: V3, b: V3, ra: number, rb: number, n = 1, name?: string): Capsule[]` drape.ts:39 — A tapered limb a..b (radius ra at a, rb at b) as `n` tapered capsules (default 1: one capsule).
+- fn `nearAxis(C: Float64Array, o: number, px: number, py: number, pz: number, q: Float64Array): number` drape.ts:68 — The point of the axis of capsule `o` in buffer C nearest to p, into q (q[3]: its place along the axis, 0..1).
 - fn `capsuleDist(p: V3, c: Capsule): number` drape.ts:82 — The distance from p to the surface of capsule c (below 0: inside, by that depth).
 - class `class DrapedLathe extends Lathe` drape.ts:386 — A lathe garment draped over colliders for one pose.
   - grid, cols, rows, y0, y1, rest, push, local(), facing(), facingMiddle(), points(), cells()
@@ -355,12 +501,12 @@ The face of a figure as a part. A face is data (`FaceDef`); the code is the same
 
 The footwear of a figure: a boot (or a shoe) as a definition (`BootDef`: the shaft, the foot, the sole, the straps with their buckles, the laces, the seams and the lugs, as numbers) and the code that is the same for every boot: GPU `makeBo…
 
-- fn `makeBoot(def: BootDef, side: -1 | 1, pivot: V3): THREE.Group` figure/footwear.ts:217 — The boot of `def` (`side` -1 the right boot, +1 the left) in ankle space (+y down, +z to the toe), as cel-sha…
-- fn `bootPiece(def: BootDef, side: -1 | 1, pivot: V3, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): { boot: THREE.Grou…` figure/footwear.ts:319 — The boot of `def` for a figure layer (`figure/gpu`): `makeBoot` with the foot merged on its own (it turns at …
-- fn `poseBoot(boot: THREE.Object3D, foot: THREE.Object3D, X: Xf, drop: number, flex: number, roll: number)` figure/footwear.ts:336 — Place a boot of `bootPiece` on its shin: the shaft frame `X` (`bootFrame`), slid `drop` units down it (`bootD…
-- fn `footwearPart<P extends FigurePose>(def: BootDef, P: Proportions, o: FootwearPartOpts<P> = {}): Part<P, BootState[]>` figure/footwear.ts:357 — The boots of `def` as a part (`figure/part`) of a body of proportions `P`, one on each leg of the rig: `bootP…
-- fn `plainShoe(foot: Proportions['foot'], look: BootLook): BootDef` figure/footwear.ts:399 — A plain low shoe for a foot of the proportions `foot` (`Proportions.foot`: the ankle point at the pivot's hei…
-- types: `BootRing` :26, `BootBand` :30, `BootLook` :34, `BootDef` :41, `BootState` :345, `FootwearPartOpts` :348
+- fn `makeBoot(def: BootDef, side: -1 | 1, pivot: V3): THREE.Group` figure/footwear.ts:153 — The boot of `def` (`side` -1 the right boot, +1 the left) in ankle space (+y down, +z to the toe), as cel-sha…
+- fn `bootPiece(def: BootDef, side: -1 | 1, pivot: V3, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): { boot: THREE.Grou…` figure/footwear.ts:255 — The boot of `def` for a figure layer (`figure/gpu`): `makeBoot` with the foot merged on its own (it turns at …
+- fn `poseBoot(boot: THREE.Object3D, foot: THREE.Object3D, X: Xf, drop: number, flex: number, roll: number)` figure/footwear.ts:272 — Place a boot of `bootPiece` on its shin: the shaft frame `X` (`bootFrame`), slid `drop` units down it (`bootD…
+- fn `footwearPart<P extends FigurePose>(def: BootDef, P: Proportions, o: FootwearPartOpts<P> = {}): Part<P, BootState[]>` figure/footwear.ts:293 — The boots of `def` as a part (`figure/part`) of a body of proportions `P`, one on each leg of the rig: `bootP…
+- fn `plainShoe(foot: Proportions['foot'], look: BootLook): BootDef` figure/footwear.ts:335 — A plain low shoe for a foot of the proportions `foot` (`Proportions.foot`: the ankle point at the pivot's hei…
+- types: `BootRing` :26, `BootBand` :30, `BootLook` :34, `BootDef` :41, `BootState` :281, `FootwearPartOpts` :284
 
 ## @pve/engine/figure/gait
 
@@ -402,43 +548,47 @@ The garments of a figure: cloth that hangs on the body (skirts, a coat tail, an 
 
 The GPU kit of the figure painters: a figure drawn as triangle meshes into an orthographic layer whose camera looks along -z at figure space mapped to device px (y down). The depth buffer decides what is in front. meshes `Surf`: a dynamic …
 
-- fn `glf(x: number)` figure/gpu.ts:19 — A GLSL float literal: an integer gets a `.0`.
-- const `VERT = '…'` figure/gpu.ts:25 — The vertex shader of the figure meshes: it passes `tint` and `aux`, `aux2`, `aux3` on (`vTint`, `vAux`, `vAux…
-- const `FLAT_FRAG = '…'` figure/gpu.ts:46 — A flat shape (a card's silhouette): its colour on both faces.
-- const `PLAIN_FRAG = '…'` figure/gpu.ts:51 — Its colour on the front face, `uBack` on the back face.
-- fn `inkFrag(style: FigureStyle)` figure/gpu.ts:57 — The style's ink (an ink hull).
-- const `CARD_FRAG = '…'` figure/gpu.ts:61 — A picture card (`Picture`, aux.xy its texture coordinates): its alpha cut at 0.5, its colour unpremultiplied.
-- const `CAP_PART = { plain, dash, ellipse }` figure/gpu.ts:72 — The capsule impostor's own parts (`capsuleFrag`): a plain capsule, a dashed line, an ellipse.
-- fn `capsuleFrag(style: FigureStyle, parts: string)` figure/gpu.ts:83 — A capsule impostor.
-  - GLSL: `float sdCap(vec2 p, float r1, float r2, float h)` :94, `bool dash(float s, float on, float off)` :102
-- fn `shader(frag: string, side: THREE.Side, uniforms: Record<string, THREE.IUniform> = {})` figure/gpu.ts:136 — A GLSL3 material of a fragment shader on `VERT`.
-- fn `keyOrd(s: string)` figure/gpu.ts:140 — A number for a string (FNV-1a): the stable draw order of a surface by its key (`figureSort`).
-- fn `rank<M extends THREE.Material>(m: M, r: number): M` figure/gpu.ts:148 — The rank of a material in the draw order of a figure (`figureSort`): set where it is made, the same on every …
-- fn `figureSort(a: THREE.RenderItem, b: THREE.RenderItem): number` figure/gpu.ts:159 — The draw order of the opaque meshes of the figures (a renderer's `setOpaqueSort`): three's own order, but by …
-- class `class Surf` figure/gpu.ts:169 — One mesh: positions, a tint and three aux vectors per vertex, an optional ink hull (its own positions).
+- fn `glf(x: number)` figure/gpu.ts:20 — A GLSL float literal: an integer gets a `.0`.
+- const `VERT = '…'` figure/gpu.ts:26 — The vertex shader of the figure meshes: it passes `tint` and `aux`, `aux2`, `aux3` on (`vTint`, `vAux`, `vAux…
+- const `FLAT_FRAG = '…'` figure/gpu.ts:47 — A flat shape (a card's silhouette): its colour on both faces.
+- const `PLAIN_FRAG = '…'` figure/gpu.ts:52 — Its colour on the front face, `uBack` on the back face.
+- fn `inkFrag(style: FigureStyle)` figure/gpu.ts:58 — The style's ink (an ink hull).
+- const `CARD_FRAG = '…'` figure/gpu.ts:62 — A picture card (`Picture`, aux.xy its texture coordinates): its alpha cut at 0.5, its colour unpremultiplied.
+- const `CAP_PART = { plain, dash, ellipse }` figure/gpu.ts:73 — The capsule impostor's own parts (`capsuleFrag`): a plain capsule, a dashed line, an ellipse.
+- fn `capsuleFrag(style: FigureStyle, parts: string)` figure/gpu.ts:84 — A capsule impostor.
+  - GLSL: `float sdCap(vec2 p, float r1, float r2, float h)` :95, `bool dash(float s, float on, float off)` :103
+- fn `shader(frag: string, side: THREE.Side, uniforms: Record<string, THREE.IUniform> = {})` figure/gpu.ts:137 — A GLSL3 material of a fragment shader on `VERT`.
+- fn `keyOrd(s: string)` figure/gpu.ts:141 — A number for a string (FNV-1a): the stable draw order of a surface by its key (`figureSort`).
+- fn `rank<M extends THREE.Material>(m: M, r: number): M` figure/gpu.ts:149 — The rank of a material in the draw order of a figure (`figureSort`): set where it is made, the same on every …
+- fn `figureSort(a: THREE.RenderItem, b: THREE.RenderItem): number` figure/gpu.ts:160 — The draw order of the opaque meshes of the figures (a renderer's `setOpaqueSort`): three's own order, but by …
+- class `class Surf` figure/gpu.ts:170 — One mesh: positions, a tint and three aux vectors per vertex, an optional ink hull (its own positions).
   - geo, pos, tint, aux, aux2, aux3, mesh, hull, hullPos, meshes, p(), c(), a(), h(), done(), show()
-- fn `gridIndex(cols: number, rows: number)` figure/gpu.ts:239 — The indices of a grid of `cols` x `rows` vertices (row by row).
-- fn `quadIndex(n: number)` figure/gpu.ts:250 — The indices of n quads of 4 vertices each.
-- fn `stripIndex(n: number)` figure/gpu.ts:256 — The indices of a strip of n vertex pairs.
-- fn `fan(n: number): number[]` figure/gpu.ts:262 — Two fans of n vertices each: a fill (0..n-1) and its ink rim behind it (n..2n-1).
-- fn `angles(n: number, from = -Math.PI, to = Math.PI, extra: readonly number[] = [])` figure/gpu.ts:268 — n angles from `from` to `to` (both ends), with `extra` angles added in order.
-- class `class Picture` figure/gpu.ts:275 — A canvas texture of a drawing: `box` is its rect in the drawing's units, painted at `k` px a unit.
+- fn `gridIndex(cols: number, rows: number, tris: readonly number[] = [0, 1, 3, 0, 3, 2])` figure/gpu.ts:243 — The indices of a grid of `cols` x `rows` vertices (row by row).
+- fn `smoothGeo(idx: number[], attrs: Record<string, ArrayLike<number>> & { position: ArrayLike<number> }): THREE.BufferGeometry` figure/gpu.ts:251 — A geometry with the triangles `idx`, copies of the vertex attributes `attrs` (`position` has 3 numbers a vert…
+- fn `quadIndex(n: number)` figure/gpu.ts:259 — The indices of n quads of 4 vertices each.
+- fn `stripIndex(n: number)` figure/gpu.ts:265 — The indices of a strip of n vertex pairs.
+- fn `fan(n: number): number[]` figure/gpu.ts:271 — Two fans of n vertices each: a fill (0..n-1) and its ink rim behind it (n..2n-1).
+- fn `angles(n: number, from = -Math.PI, to = Math.PI, extra: readonly number[] = [])` figure/gpu.ts:277 — n angles from `from` to `to` (both ends), with `extra` angles added in order.
+- class `class Picture` figure/gpu.ts:284 — A canvas texture of a drawing: `box` is its rect in the drawing's units, painted at `k` px a unit.
   - cv, g, tex, key, paint()
-- fn `smoothLoop(pts: readonly (readonly number[])[], sub: number): [number, number][]` figure/gpu.ts:307 — A closed outline smoothed as `trace` in the engine draws it (Catmull-Rom as cubic Beziers, a point with a thi…
-- fn `inflate(pts: readonly (readonly number[])[], w: number): [number, number][]` figure/gpu.ts:323 — A closed outline pushed out by `w` along each corner's bisector (its outward side from the winding).
-- fn `sheetMat(m: THREE.Material, style: FigureStyle): THREE.ShaderMaterial` figure/gpu.ts:359 — A piece's material for the figure layer (a flat colour of a basic material becomes a shader of its own).
-- fn `merge(gs: readonly THREE.BufferGeometry[]): THREE.BufferGeometry` figure/gpu.ts:380 — The geometries of one material as one (the attributes that all of them have, indexed; an unindexed geometry t…
-- fn `flatten(root: THREE.Object3D, style: FigureStyle): { mesh: THREE.Mesh; cel: boolean }[]` figure/gpu.ts:407 — The meshes under `root` merged by material into its own space, with `sheetMat` materials.
-- fn `outlineMat(sign: 1 | -1, style: FigureStyle)` figure/gpu.ts:431 — The ink hull of a piece's surface: its vertices pushed along their normals by uW, drawn with its far faces.
-- fn `outline(mesh: THREE.Mesh, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial])` figure/gpu.ts:439 — Add the hull of `mesh` (the same geometry): the material that pushes it outward, by the side its normals face.
-- fn `placeOn(o: THREE.Object3D, X: Xf, down = 0)` figure/gpu.ts:449 — Place a piece on the transform X (figure space), moved by `down` units along its own +y.
-- fn `box(x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh` figure/gpu.ts:457 — A box mesh centred at (x, y, z) of size (w, h, d): a block of a 3D piece (a buckle bar, a stitch, a lug).
-- fn `tintPiece(root: THREE.Object3D, tint: RGB | null)` figure/gpu.ts:468 — The debug colour of a 3D piece (`pve rig --debug`, `debugColor` of `../rig`): each sheet material under `root…
-- fn `gridHull(s: Surf, X: Xf, phis: readonly number[], rows: number, w: number, sheet = false)` figure/gpu.ts:498 — The ink hull of a grid of columns at `phis` (rest angles round the body) and `rows` rows on transform X: each…
-- fn `inkSteps(G: number, px: number)` figure/gpu.ts:533 — The steps of the line weights of one GPU figure draw of ink factor `G` (`inkScale`) at `px` device px a unit:…
-- fn `vec3(v: readonly number[])` figure/gpu.ts:541 — A GLSL vec3 literal.
-- fn `celLookGlsl(l: CelLook, pad = ' '): string` figure/gpu.ts:559 — The GLSL of a `CelLook`: it sets `gl_FragColor`.
-- types: `CelLook` :549, `RimBy` :553
+- fn `smoothLoop(pts: readonly (readonly number[])[], sub: number): [number, number][]` figure/gpu.ts:316 — A closed outline smoothed as `trace` in the engine draws it (Catmull-Rom as cubic Beziers, a point with a thi…
+- fn `inflate(pts: readonly (readonly number[])[], w: number): [number, number][]` figure/gpu.ts:332 — A closed outline pushed out by `w` along each corner's bisector (its outward side from the winding).
+- fn `sheetMat(m: THREE.Material, style: FigureStyle): THREE.ShaderMaterial` figure/gpu.ts:368 — A piece's material for the figure layer (a flat colour of a basic material becomes a shader of its own).
+- fn `merge(gs: readonly THREE.BufferGeometry[]): THREE.BufferGeometry` figure/gpu.ts:389 — The geometries of one material as one (the attributes that all of them have, indexed; an unindexed geometry t…
+- fn `flatten(root: THREE.Object3D, style: FigureStyle): { mesh: THREE.Mesh; cel: boolean }[]` figure/gpu.ts:416 — The meshes under `root` merged by material into its own space, with `sheetMat` materials.
+- fn `outlineMat(sign: 1 | -1, style: FigureStyle)` figure/gpu.ts:440 — The ink hull of a piece's surface: its vertices pushed along their normals by uW, drawn with its far faces.
+- fn `outline(mesh: THREE.Mesh, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial])` figure/gpu.ts:448 — Add the hull of `mesh` (the same geometry): the material that pushes it outward, by the side its normals face.
+- fn `placeOn(o: THREE.Object3D, X: Xf, down = 0)` figure/gpu.ts:458 — Place a piece on the transform X (figure space), moved by `down` units along its own +y.
+- fn `box(x: number, y: number, z: number, w: number, h: number, d: number, mat: THREE.Material): THREE.Mesh` figure/gpu.ts:466 — A box mesh centred at (x, y, z) of size (w, h, d): a block of a 3D piece (a buckle bar, a stitch, a lug).
+- fn `tintPiece(root: THREE.Object3D, tint: RGB | null)` figure/gpu.ts:477 — The debug colour of a 3D piece (`pve rig --debug`, `debugColor` of `../rig`): each sheet material under `root…
+- fn `gridHull(s: Surf, X: Xf, phis: readonly number[], rows: number, w: number, sheet = false)` figure/gpu.ts:507 — The ink hull of a grid of columns at `phis` (rest angles round the body) and `rows` rows on transform X: each…
+- fn `inkSteps(G: number, px: number)` figure/gpu.ts:542 — The steps of the line weights of one GPU figure draw of ink factor `G` (`inkScale`) at `px` device px a unit:…
+- fn `vec3(v: readonly number[])` figure/gpu.ts:550 — A GLSL vec3 literal.
+- fn `celHead(light: readonly number[])` figure/gpu.ts:554 — The first lines of a cel shader: the normal `n` toward the camera (on back faces and under a negative scale t…
+- fn `celMat(light: readonly number[], body: string)` figure/gpu.ts:559 — A cel material with no texture and no scene lights: `body` (GLSL) sets `gl_FragColor` from what `celHead` dec…
+- fn `twoStepMat(c: { light: readonly number[]; lit: readonly number[]; shade: readonly number[]; step: number })` figure/gpu.ts:578 — The cel material of a small part (a belt, a buckle): `lit` over `step` of n·l, else `shade`.
+- fn `celLookGlsl(l: CelLook, pad = ' '): string` figure/gpu.ts:599 — The GLSL of a `CelLook`: it sets `gl_FragColor`.
+- types: `CelLook` :589, `RimBy` :593
 
 ## @pve/engine/figure/hair
 
@@ -447,16 +597,17 @@ Hair as a part of a figure. A hair is data (`HairDef`); the code is the same for
 - fn `hemAt(h: Hem, phi: number): number` figure/hair.ts:49 — The height of a hem at angle phi (see `Hem`).
 - fn `hairCards(def: HairDef): { name: string; at: V3 }[]` figure/hair.ts:168 — The head cards of a hair's drills (`BodyOpts.cards` of `figure/body`): `drillR`, `drillL`.
 - fn `solveHair(def: HairDef, R: Rig, p: HairParams, lag: Readonly<Record<string, number>>): HairState` figure/hair.ts:221 — The hair of a pose on rig R (the head bone, the head cards of its drills) with the lag of the springs.
-- fn `hairShellGeo(S: HairGpu['shell']): THREE.BufferGeometry` figure/hair.ts:241 — The crown mesh of a GPU shell (head space): rows from the top ring down to the hem, then an inner hem ring th…
-- fn `hairTuftGeo(t: Tuft, segs = 14): THREE.BufferGeometry` figure/hair.ts:293 — One tuft: a hex lens section (a ridge on its outer face) swept along a Catmull-Rom spline from root to tip, `…
-- fn `hairTuftsGeo(tufts: readonly Tuft[]): THREE.BufferGeometry` figure/hair.ts:341 — The tufts of a list (bangs, locks) as one mesh (head space).
-- fn `hairClipGeo(C: NonNullable<HairGpu['clip']>): THREE.BufferGeometry` figure/hair.ts:346 — The accessory of a GPU hair: its outline extruded and bevelled, centred, turned, placed (head space).
-- fn `hairMat(L: HairLook): THREE.ShaderMaterial` figure/hair.ts:370 — The cel shader of the hair (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it in a figu…
-- fn `hairClipMat(L: ClipLook): THREE.ShaderMaterial` figure/hair.ts:430 — The cel shader of an accessory (see `hairMat`).
-- fn `bladeIndex(n: number, sub: number): number[]` figure/hair.ts:460 — The blade of an ahoge (n points, odd: one side up to the tip, the other back) smoothed with `sub` points a se…
-- fn `putAhoge(s: Surf, A: AhogeDef, outlinePts: readonly Q[], G: number, z: number, fill: RGB, ink: RGB)` figure/hair.ts:472 — The ahoge of a state on `s` (`bladeIndex(outline length, A.gpu.sub)`, a flat tint): its smoothed outline, the…
-- fn `hairPart<P extends FigurePose & HairParams>(def: HairDef, o: { when?: (p: P) => boolean; swap?: boolean } = {}): Part<P, HairPartState | null>` figure/hair.ts:515 — The hair of `def` as a part of a character (`figure/part`), for the poses of `when` (default all).
-- types: `Hem` :39, `AhogeDef` :65, `ShellRing` :79, `Tuft` :83, `HairLook` :88, `ClipLook` :107, `HairGpu` :110, `HairDef` :141, `HairSwap` :151, `HairParams` :154, `HairState` :177, `HairPartState` :483
+- fn `hairSprings<P extends FigurePose & HairParams, A extends object, K extends string>(def: HairDef, B: Body<P, A, K>, p: P): RigSpring[]` figure/hair.ts:237 — The springs that swing hair `def` on body `B` in pose `p`, for `pve rig check` (`RigFigure.springs`): the cha…
+- fn `hairShellGeo(S: HairGpu['shell']): THREE.BufferGeometry` figure/hair.ts:269 — The crown mesh of a GPU shell (head space): rows from the top ring down to the hem, then an inner hem ring th…
+- fn `hairTuftGeo(t: Tuft, segs = 14): THREE.BufferGeometry` figure/hair.ts:308 — One tuft: a hex lens section (a ridge on its outer face) swept along a Catmull-Rom spline from root to tip, `…
+- fn `hairTuftsGeo(tufts: readonly Tuft[]): THREE.BufferGeometry` figure/hair.ts:343 — The tufts of a list (bangs, locks) as one mesh (head space).
+- fn `hairClipGeo(C: NonNullable<HairGpu['clip']>): THREE.BufferGeometry` figure/hair.ts:348 — The accessory of a GPU hair: its outline extruded and bevelled, centred, turned, placed (head space).
+- fn `hairMat(L: HairLook): THREE.ShaderMaterial` figure/hair.ts:369 — The cel shader of the hair (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it in a figu…
+- fn `hairClipMat(L: ClipLook)` figure/hair.ts:427 — The cel shader of an accessory (see `hairMat`).
+- fn `bladeIndex(n: number, sub: number): number[]` figure/hair.ts:438 — The blade of an ahoge (n points, odd: one side up to the tip, the other back) smoothed with `sub` points a se…
+- fn `putAhoge(s: Surf, A: AhogeDef, outlinePts: readonly Q[], G: number, z: number, fill: RGB, ink: RGB)` figure/hair.ts:450 — The ahoge of a state on `s` (`bladeIndex(outline length, A.gpu.sub)`, a flat tint): its smoothed outline, the…
+- fn `hairPart<P extends FigurePose & HairParams>(def: HairDef, o: { when?: (p: P) => boolean; swap?: boolean } = {}): Part<P, HairPartState | null>` figure/hair.ts:493 — The hair of `def` as a part of a character (`figure/part`), for the poses of `when` (default all).
+- types: `Hem` :39, `AhogeDef` :65, `ShellRing` :79, `Tuft` :83, `HairLook` :88, `ClipLook` :107, `HairGpu` :110, `HairDef` :141, `HairSwap` :151, `HairParams` :154, `HairState` :177, `HairPartState` :461
 
 ## @pve/engine/figure/hand
 
@@ -473,14 +624,14 @@ The hand of a figure: one skeleton, a solve on the body, a GPU painter and a par
 - fn `handArm(s: -1 | 1, p: HandParams): HandArm` figure/hand.ts:469 — The `arm` hook of `figure/body`: the hand fields of a pose for side s.
 - fn `handContact(b: Bones, p: FigurePose, l: Limb, s: -1 | 1, inward: V3, vols: readonly Vol[], C: HandContacts): { touch?: HandTouch }` figure/hand.ts:500 — The contact of an arm (`solveHandRig`): a hand held to the head (`handsTo`) lies on its contact (`ears`, `fac…
 - fn `settleHands<P extends FigurePose & HandParams>(h: HandsSpec<P>)` figure/hand.ts:541 — The `hands` hook of `figure/body`: each hand on the body (`solveHandRig`, `handContact`).
-- fn `makeHand(def: HandDef, side: -1 | 1, poseIn: HandPreset | HandPose = 'open', scale = def.scale, frame?: Xf, flipCull = false): THREE.Group` figure/hand.ts:835 — One hand of `def` (`side` -1 the model's right, +1 its left) as cel-shaded meshes with an ink hull, in wrist …
-- fn `poseHand(root: THREE.Group, side: -1 | 1, pose: HandPose, scale: number, frame: Xf, ink?: number)` figure/hand.ts:879 — Place a hand of `makeHand` again without a new build: its wrist turn (`pose.pitch`, `roll`, `yaw`), its scale…
-- fn `handKey(s: number, h: HandPose)` figure/hand.ts:896 — A hand's shape on side s, rounded to steps of 0.05 (a blend of shapes takes few builds): the key of its build.
-- class `class HandMeshes` figure/hand.ts:904 — The GPU hands of one figure instance on the figure layer: each shape (`handKey`) built once (`makeHand`, its …
+- fn `makeHand(def: HandDef, side: -1 | 1, poseIn: HandPreset | HandPose = 'open', scale = def.scale, frame?: Xf, flipCull = false): THREE.Group` figure/hand.ts:812 — One hand of `def` (`side` -1 the model's right, +1 its left) as cel-shaded meshes with an ink hull, in wrist …
+- fn `poseHand(root: THREE.Group, side: -1 | 1, pose: HandPose, scale: number, frame: Xf, ink?: number)` figure/hand.ts:856 — Place a hand of `makeHand` again without a new build: its wrist turn (`pose.pitch`, `roll`, `yaw`), its scale…
+- fn `handKey(s: number, h: HandPose)` figure/hand.ts:873 — A hand's shape on side s, rounded to steps of 0.05 (a blend of shapes takes few builds): the key of its build.
+- class `class HandMeshes` figure/hand.ts:881 — The GPU hands of one figure instance on the figure layer: each shape (`handKey`) built once (`makeHand`, its …
   - hide(), place()
-- fn `handPart<P extends FigurePose & HandParams>(def: HandDef, o: HandPartOpts<P> = {}): Part<P, HandState[]>` figure/hand.ts:957 — The hands of `def` as a part (`figure/part`), on the arms of the rig.
-- fn `plainHand(scale: number, look: HandLook, fore: readonly (readonly [number, number])[], line = 1.55): HandDef` figure/hand.ts:993 — The mannequin's hand (and any figure's that has none of its own): the engine's palm with five plain fingers, …
-- types: `FingerDef` :44, `HandLook` :56, `HandDef` :66, `HandTouch` :235, `ArmIn` :242, `HandOut` :256, `HandShape` :451, `HandParams` :454, `HandArm` :466, `HandContact` :476, `HipContact` :485, `HandContacts` :492, `HandsSpec` :519, `HandState` :942, `HandPartOpts` :946
+- fn `handPart<P extends FigurePose & HandParams>(def: HandDef, o: HandPartOpts<P> = {}): Part<P, HandState[]>` figure/hand.ts:934 — The hands of `def` as a part (`figure/part`), on the arms of the rig.
+- fn `plainHand(scale: number, look: HandLook, fore: readonly (readonly [number, number])[], line = 1.55): HandDef` figure/hand.ts:970 — The mannequin's hand (and any figure's that has none of its own): the engine's palm with five plain fingers, …
+- types: `FingerDef` :44, `HandLook` :56, `HandDef` :66, `HandTouch` :235, `ArmIn` :242, `HandOut` :256, `HandShape` :451, `HandParams` :454, `HandArm` :466, `HandContact` :476, `HipContact` :485, `HandContacts` :492, `HandsSpec` :519, `HandState` :919, `HandPartOpts` :923
 
 ## @pve/engine/figure/head
 
@@ -489,20 +640,20 @@ The head of a figure as data (`HeadDef`): the code is the same for every head. H
 - fn `headRingAt(rings: readonly HeadRing[], y: number): { rx: number; rz: number; z0: number }` figure/head.ts:139 — The ring of a head (or a hair shell) at height y: the rings interpolated, held at the ends.
 - fn `sculptSurface(G: HeadGpu): SculptSurface` figure/head.ts:159 — The surface of a sculpted head (made once per definition).
 - fn `latheSurface(L: Lathe): HeadSurface` figure/head.ts:217 — The surface of a plain lathe head (a point raised along the ring, no profile morph).
-- fn `headGeo(of: object, key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry` figure/head.ts:227 — The geometry `key` of the data `of`, made by `make` the first time.
-- fn `extrudeGeo(e: HeadExtrude, side: -1 | 1 = 1): THREE.BufferGeometry` figure/head.ts:298 — An extruded outline (an ear, a drop): centred, mirrored for side -1, turned, placed at x `side` times its x.
-- fn `surfacePatch(S: HeadSurface, phi0: number, phi1: number, y0: number, y1: number, lift: number, cols = 14, rows = 12, uFlip = false): THREE.BufferGeom…` figure/head.ts:317 — A patch of a head surface from (phi0, y0) to (phi1, y1), `lift` off it, `cols` x `rows` cells: position, uv (…
-- fn `tiltedPatch(S: HeadSurface, at: readonly [number, number], turn: number, half: readonly [number, number], k: number, lift: number, cols: number, rows…` figure/head.ts:323 — A patch of a head surface round (phi, y) = `at`: half sizes `half` (phi, y) in a tangent plane where phi coun…
-- fn `v3(v: readonly number[])` figure/head.ts:368 — A GLSL vec3 of three numbers (one when they are equal).
-- fn `skinMat(G: HeadGpu, marks: SkinMarks = {}): THREE.ShaderMaterial` figure/head.ts:386 — The skin shader of a sculpted head (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it i…
-- fn `earMat(L: HeadGpu['ears']['look']): THREE.ShaderMaterial` figure/head.ts:474 — The cel shader of the ears.
-- fn `attachSmoothHullNormals(geo: THREE.BufferGeometry): void` figure/head.ts:505 — Smooth outward normals (`aHullN`) averaged over the vertices that share a place (uv seams, tips, the chin pol…
-- fn `hullMat(w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] }): THREE.ShaderMaterial` figure/head.ts:535 — The ink hull material of a head piece (along `aHullN`, `w` units).
-- fn `inkHull(mesh: THREE.Mesh, w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] })` figure/head.ts:566 — Add the ink hull of `mesh` (a child named `<name>_hull`, `w` units; none at 0).
-- fn `addHead(def: HeadDef, root: THREE.Group, ow: number, marks: SkinMarks = {}): HeadMeshes` figure/head.ts:582 — Add the sculpted head of `def` to `root` (head space): the skull with its skin shader (the face's skin marks)…
-- fn `headHull(def: HeadDef, build: () => THREE.Object3D): PolarHull` figure/head.ts:603 — The head of a figure as a polar hull in head space (`figure/volumes`): measured once per head definition from…
-- fn `headPart<P extends FigurePose>(def: HeadDef, o: HeadPartOpts<P> = {}): Part<P, HeadPartState | null>` figure/head.ts:660 — The head `def` as a part (`figure/part`): the neck (debug tag `neck`, layer 2) and the head (tag `head`, laye…
-- types: `HeadRing` :28, `HeadFall` :32, `HeadTerm` :36, `HeadNose` :41, `HeadPath` :46, `HeadExtrude` :49, `HeadSkin` :61, `HeadGpu` :73, `NeckDef` :101, `HeadDef` :110, `HeadSurface` :122, `SculptSurface` :154, `SkinMarks` :371, `HeadMeshes` :575, `HeadPartOpts` :640, `HeadPartState` :646
+- fn `headGeo(of: object, key: string, make: () => THREE.BufferGeometry): THREE.BufferGeometry` figure/head.ts:229 — The geometry `key` of the data `of`, made by `make` the first time.
+- fn `extrudeGeo(e: HeadExtrude, side: -1 | 1 = 1): THREE.BufferGeometry` figure/head.ts:285 — An extruded outline (an ear, a drop): centred, mirrored for side -1, turned, placed at x `side` times its x.
+- fn `surfacePatch(S: HeadSurface, phi0: number, phi1: number, y0: number, y1: number, lift: number, cols = 14, rows = 12, uFlip = false): THREE.BufferGeom…` figure/head.ts:304 — A patch of a head surface from (phi0, y0) to (phi1, y1), `lift` off it, `cols` x `rows` cells: position, uv (…
+- fn `tiltedPatch(S: HeadSurface, at: readonly [number, number], turn: number, half: readonly [number, number], k: number, lift: number, cols: number, rows…` figure/head.ts:310 — A patch of a head surface round (phi, y) = `at`: half sizes `half` (phi, y) in a tangent plane where phi coun…
+- fn `v3(v: readonly number[])` figure/head.ts:341 — A GLSL vec3 of three numbers (one when they are equal).
+- fn `skinMat(G: HeadGpu, marks: SkinMarks = {}): THREE.ShaderMaterial` figure/head.ts:359 — The skin shader of a sculpted head (a three.js material for a y-up view; `sheetMat` of `figure/gpu` puts it i…
+- fn `earMat(L: HeadGpu['ears']['look']): THREE.ShaderMaterial` figure/head.ts:445 — The cel shader of the ears.
+- fn `attachSmoothHullNormals(geo: THREE.BufferGeometry): void` figure/head.ts:474 — Smooth outward normals (`aHullN`) averaged over the vertices that share a place (uv seams, tips, the chin pol…
+- fn `hullMat(w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] }): THREE.ShaderMaterial` figure/head.ts:504 — The ink hull material of a head piece (along `aHullN`, `w` units).
+- fn `inkHull(mesh: THREE.Mesh, w: number, ink: RGB, nose?: { morph: readonly [number, number]; fade: readonly [number, number] })` figure/head.ts:535 — Add the ink hull of `mesh` (a child named `<name>_hull`, `w` units; none at 0).
+- fn `addHead(def: HeadDef, root: THREE.Group, ow: number, marks: SkinMarks = {}): HeadMeshes` figure/head.ts:551 — Add the sculpted head of `def` to `root` (head space): the skull with its skin shader (the face's skin marks)…
+- fn `headHull(def: HeadDef, build: () => THREE.Object3D): PolarHull` figure/head.ts:572 — The head of a figure as a polar hull in head space (`figure/volumes`): measured once per head definition from…
+- fn `headPart<P extends FigurePose>(def: HeadDef, o: HeadPartOpts<P> = {}): Part<P, HeadPartState | null>` figure/head.ts:629 — The head `def` as a part (`figure/part`): the neck (debug tag `neck`, layer 2) and the head (tag `head`, laye…
+- types: `HeadRing` :28, `HeadFall` :32, `HeadTerm` :36, `HeadNose` :41, `HeadPath` :46, `HeadExtrude` :49, `HeadSkin` :61, `HeadGpu` :73, `NeckDef` :101, `HeadDef` :110, `HeadSurface` :122, `SculptSurface` :154, `SkinMarks` :344, `HeadMeshes` :544, `HeadPartOpts` :609, `HeadPartState` :615
 
 ## @pve/engine/figure/hexapod
 
@@ -557,8 +708,8 @@ The mannequin: a plain figure of the engine, built from the parts of `figure/par
 - fn `solveMannequin(p: MannequinPose, t = 0, motion?: FigureMotion<MannequinPose>): { ch: Character<MannequinPose>; S: CharacterSolve<MannequinPose, objec…` figure/mannequin.ts:644 — The solve of a mannequin pose (`Character.solve`), its act resolved.
 - fn `drawMannequin(c: CanvasRenderingContext2D, x: number, y: number, scale: number, p: MannequinPose, motion?: FigureMotion<MannequinPose>, renderer: Man…` figure/mannequin.ts:673 — Draw the mannequin with its feet at (x, y), `scale` px per unit.
 - fn `mannequinRig(ctx: SceneCtx): RigFigure<MannequinPose>` figure/mannequin.ts:752 — The mannequin as a `RigFigure` of `pve rig`: the acts as poses (`--set build=` for another body), the acts in…
-- const `mannequinBoard = rigBoard(mannequinRig)` figure/mannequin.ts:783 — The board of the mannequin for `pve rig` (a project module default-exports it: `pve rig --rig <file>`).
-- const `MANNEQUIN_MOCAP: MocapRig<MannequinPose>` figure/mannequin.ts:789 — The neutral mannequin as a target of `pve track` (`figure/mocap`): the retarget on its proportions, with the …
+- const `mannequinBoard = rigBoard(mannequinRig)` figure/mannequin.ts:788 — The board of the mannequin for `pve rig` (a project module default-exports it: `pve rig --rig <file>`).
+- const `MANNEQUIN_MOCAP: MocapRig<MannequinPose>` figure/mannequin.ts:794 — The neutral mannequin as a target of `pve track` (`figure/mocap`): the retarget on its proportions, with the …
 - types: `MannequinBuild` :54, `MannequinBuildName` :79, `MannequinAct` :148, `MannequinPose` :157, `MannequinHairdo` :172, `MannequinRenderer` :651
 
 ## @pve/engine/figure/mocap
@@ -653,13 +804,13 @@ The figure pass: a frame that shows the figures of the scenes alone, clean, on a
 The sleeves of a figure's top: a definition (`SleeveDef`: the sizes of the sleeve, the cuff and the armhole, and the look of each side, as data) and the code that is the same for every sleeve: GPU `makeSleeve`: a swept tube from the armhol…
 
 - fn `sleeveFrag(d: SleeveShader): string` figure/sleeve.ts:76 — The sleeve's cel shader: both sides in one (`uRight` 1 the right side).
-- fn `sleeveMat(d: SleeveShader, s: -1 | 1): THREE.ShaderMaterial` figure/sleeve.ts:147 — The sleeve material of side s.
+- fn `sleeveMat(d: SleeveShader, s: -1 | 1): THREE.ShaderMaterial` figure/sleeve.ts:145 — The sleeve material of side s.
 - fn `buildSleeveGeos(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): SleeveGeos` figure/sleeve.ts:214 — The geometry of a sleeve of side s (chest space): the tube welded to the armhole on the bodice (`outer`), the…
-- fn `makeSleeve(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): THREE.Group` figure/sleeve.ts:441 — One cel-shaded sleeve of side s (chest space): the tube, the inside of the cuff, the wrist.
-- fn `sleevePiece(def: SleeveDef, s: -1 | 1, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): THREE.Group` figure/sleeve.ts:456 — A sleeve of `def` for a figure layer: `makeSleeve` at the definition's rest arm, each mesh in the sheet mater…
-- fn `sleeveGeos(def: SleeveDef, g: THREE.Group, s: -1 | 1, S: V3, E: V3, W: V3)` figure/sleeve.ts:472 — Put the sleeve of S, E, W (chest space) into the meshes of a `sleevePiece` (the grids keep their size, so onl…
-- fn `sleevePart<P extends FigurePose>(def: SleeveDef, o: SleevePartOpts<P> = {}): Part<P, SleeveState[]>` figure/sleeve.ts:503 — The sleeves of `def` as a part (`figure/part`) : `sleevePiece` and `sleeveGeos`, the ink hull 2 lines wide.
-- types: `SleeveShader` :25, `SleeveCrest` :44, `SleeveGpu` :50, `SleeveDef` :71, `SleeveGeos` :202, `SleeveState` :490, `SleevePartOpts` :494
+- fn `makeSleeve(def: SleeveDef, s: -1 | 1, S: V3, E: V3, W: V3, chestFwd: V3 = [0, 0, 1]): THREE.Group` figure/sleeve.ts:393 — One cel-shaded sleeve of side s (chest space): the tube, the inside of the cuff, the wrist.
+- fn `sleevePiece(def: SleeveDef, s: -1 | 1, style: FigureStyle, hull: readonly [THREE.ShaderMaterial, THREE.ShaderMaterial]): THREE.Group` figure/sleeve.ts:408 — A sleeve of `def` for a figure layer: `makeSleeve` at the definition's rest arm, each mesh in the sheet mater…
+- fn `sleeveGeos(def: SleeveDef, g: THREE.Group, s: -1 | 1, S: V3, E: V3, W: V3)` figure/sleeve.ts:424 — Put the sleeve of S, E, W (chest space) into the meshes of a `sleevePiece` (the grids keep their size, so onl…
+- fn `sleevePart<P extends FigurePose>(def: SleeveDef, o: SleevePartOpts<P> = {}): Part<P, SleeveState[]>` figure/sleeve.ts:455 — The sleeves of `def` as a part (`figure/part`) : `sleevePiece` and `sleeveGeos`, the ink hull 2 lines wide.
+- types: `SleeveShader` :25, `SleeveCrest` :44, `SleeveGpu` :50, `SleeveDef` :71, `SleeveGeos` :200, `SleeveState` :442, `SleevePartOpts` :446
 
 ## @pve/engine/figure/stairs
 
@@ -695,13 +846,13 @@ The style of a figure: the inks, the greys, the line widths and the halftone tha
 The top of a figure: a jacket, a shirt or a bodice as a shell over the trunk of the body (`Body.trunkOf`: the trunk lathe of the proportions, skinned to the chest and the pelvis), with a stand collar. A definition (`TopDef`) holds the desi…
 
 - fn `topFrag(d: TopShader): string` figure/top.ts:147 — The fragment shader of the top (`uMode` 0 the bodice, 1 the collar, 2 the hem).
-- fn `clothGeo(m: ClothMesh, restMesh?: ClothMesh): THREE.BufferGeometry` figure/top.ts:250 — A BufferGeometry of a cloth mesh with `uv` (u round the ring, v 0..1 from the top row to the hem) and `aRest`…
-- fn `topHemRest(def: TopDef, coarse = false): ClothMesh` figure/top.ts:288 — The rest mesh of the top's hem (pelvis space, pinned at its top row): the full grid, or the coarse one for a …
-- fn `topHem(def: TopDef, m: ClothMesh, rest: ClothMesh): THREE.Mesh` figure/top.ts:300 — The hem of the top as a mesh of solved cloth `m` (`rest`: its rest mesh, for the marks and seams of the desig…
-- fn `makeTop(def: TopDef, hem?: ClothMesh | null): THREE.Group` figure/top.ts:309 — The cel-shaded top of `def` in chest space (+y down, +z front): the collar, the bodice, the bands, the blocks…
-- fn `topVols(def: TopDef, chest: Xf, pelvis: Xf, mask: number): Vol[]` figure/top.ts:337 — The volumes of a top (`TopDef.colliders`) on the bones of a pose (their lathes made once per definition).
-- fn `topPart<P extends FigurePose>(def: TopDef, o: TopPartOpts<P> = {}): Part<P, TopState | null>` figure/top.ts:358 — The top `def` as a part (`figure/part`) of a body with a trunk (`Proportions.trunk`).
-- types: `TopCol` :27, `TopShaderMark` :31, `TopMarks` :49, `TopShader` :52, `TopLathe` :72, `TopBox` :75, `TopGpu` :78, `TopDef` :96, `TopState` :332, `TopPartOpts` :347
+- fn `clothGeo(m: ClothMesh, restMesh?: ClothMesh): THREE.BufferGeometry` figure/top.ts:223 — A BufferGeometry of a cloth mesh with `uv` (u round the ring, v 0..1 from the top row to the hem) and `aRest`…
+- fn `topHemRest(def: TopDef, coarse = false): ClothMesh` figure/top.ts:255 — The rest mesh of the top's hem (pelvis space, pinned at its top row): the full grid, or the coarse one for a …
+- fn `topHem(def: TopDef, m: ClothMesh, rest: ClothMesh): THREE.Mesh` figure/top.ts:267 — The hem of the top as a mesh of solved cloth `m` (`rest`: its rest mesh, for the marks and seams of the desig…
+- fn `makeTop(def: TopDef, hem?: ClothMesh | null): THREE.Group` figure/top.ts:276 — The cel-shaded top of `def` in chest space (+y down, +z front): the collar, the bodice, the bands, the blocks…
+- fn `topVols(def: TopDef, chest: Xf, pelvis: Xf, mask: number): Vol[]` figure/top.ts:304 — The volumes of a top (`TopDef.colliders`) on the bones of a pose (their lathes made once per definition).
+- fn `topPart<P extends FigurePose>(def: TopDef, o: TopPartOpts<P> = {}): Part<P, TopState | null>` figure/top.ts:325 — The top `def` as a part (`figure/part`) of a body with a trunk (`Proportions.trunk`).
+- types: `TopCol` :27, `TopShaderMark` :31, `TopMarks` :49, `TopShader` :52, `TopLathe` :72, `TopBox` :75, `TopGpu` :78, `TopDef` :96, `TopState` :299, `TopPartOpts` :314
 
 ## @pve/engine/figure/volumes
 
@@ -712,9 +863,9 @@ The volumes of a figure body and its clothes (`Vol`): lathes in a bone frame (a 
 - fn `polarVol(name: string, mask: number, H: PolarHull, X: Xf, pad = 0): Vol` figure/volumes.ts:50 — A polar hull volume of `H` in bone frame X.
 - fn `latheVol(name: string, mask: number, L: Lathe, X: Xf, pad = 0, phi?: readonly [number, number], y1?: number): Vol` figure/volumes.ts:55 — A lathe volume of `L` in bone frame X.
 - fn `capVol(name: string, mask: number, a: V3, b: V3, ra: number, rb = ra, pad = 0): Vol` figure/volumes.ts:60 — A tapered capsule volume a..b (radius ra at a, rb at b).
-- fn `bodyDist(vols: readonly Vol[], mask: number, x: number, y: number, z: number, hit: Hit = HIT): number` figure/volumes.ts:206 — The signed distance (units) of figure point (x, y, z) to the volumes in `mask` (their smooth union, `BLEND`),…
-- fn `deepest(vols: readonly Vol[], mask: number, w: Float64Array, from: number, to: number, gap: number, hit: Hit, out: Hit, push: V3, k = 1): number` figure/volumes.ts:229 — The deepest sphere `from..to` of `w` (figure space; x, y, z, r each) in the volumes of `mask`: its depth (rad…
-- class `class SkinnedLathe extends Lathe` figure/volumes.ts:245 — A lathe on two bones (linear blend skinning): rings above `y0` follow `upper`, rings below `y1` follow `lower…
+- fn `bodyDist(vols: readonly Vol[], mask: number, x: number, y: number, z: number, hit: Hit = HIT): number` figure/volumes.ts:196 — The signed distance (units) of figure point (x, y, z) to the volumes in `mask` (their smooth union, `BLEND`),…
+- fn `deepest(vols: readonly Vol[], mask: number, w: Float64Array, from: number, to: number, gap: number, hit: Hit, out: Hit, push: V3, k = 1): number` figure/volumes.ts:219 — The deepest sphere `from..to` of `w` (figure space; x, y, z, r each) in the volumes of `mask`: its depth (rad…
+- class `class SkinnedLathe extends Lathe` figure/volumes.ts:235 — A lathe on two bones (linear blend skinning): rings above `y0` follow `upper`, rings below `y1` follow `lower…
   - place(), local(), facingMiddle(), facing(), frame()
 - types: `Vol` :15, `PolarHull` :29, `Hit` :65
 
@@ -742,7 +893,7 @@ Footage in the picture, frame-exact by song time. `pve assets intra <id>` encode
 
 The pictures of footageFrames: the planes of a decoded frame -> an ImageBitmap. The conversion of one 1080p frame takes tens of milliseconds, so it runs in a worker: pictures that load while the song plays do not hold up the page. The pixe…
 
-- fn `framePicture(b: Uint8Array | ImageBitmap, w: number, h: number, alpha: boolean, trim: number | null): Promise<FramePicture>` footagepicture.ts:45 — The picture of a frame.
+- fn `framePicture(b: Uint8Array | ImageBitmap, w: number, h: number, alpha: boolean, trim: number | null): Promise<FramePicture>` footagepicture.ts:48 — The picture of a frame.
 - types: `FramePicture` :7
 
 ## @pve/engine/footagepixels
@@ -751,13 +902,14 @@ The pixels of a decoded footage frame for a Canvas2D picture: the conversion and
 
 - fn `planesToRgba(b: Uint8Array, w: number, h: number, alpha: boolean, px = new Uint8ClampedArray(w * h * 4)): Uint8ClampedArray<ArrayBuffer>` footagepixels.ts:8 — The planes of a decoded frame (Footage.planes) `w` x `h` px -> sRGB pixels with straight alpha: the picture t…
 - fn `opaqueBox(px: Uint8ClampedArray, w: number, h: number, pad = 0): PixelBox` footagepixels.ts:37 — The part of an RGBA picture `w` x `h` that is not clear (an alpha of 1 in 255 is noise of the encoder), with …
+- fn `rgbPixels(b: ImageBitmap, w: number, h: number, alpha: boolean): Uint8ClampedArray<ArrayBuffer>` footagepixels.ts:60 — The pixels of a frame that the browser converted to RGB (see RGB_FRAG in footage.ts): Firefox gives such fram…
 - types: `PixelBox` :30
 
 ## @pve/engine/footagepixels.worker
 
 The worker of footageFrames: the planes of a decoded frame -> an ImageBitmap, off the main thread (footagepicture.ts starts it).
 
-- types: `PictureJob` :4, `PictureDone` :5
+- types: `PictureJob` :5, `PictureDone` :6
 
 ## @pve/engine/frost
 
@@ -795,31 +947,33 @@ GL plumbing on top of three.js: HDR render targets, fullscreen shader passes, a 
 - fn `lightEffects()` gl.ts:156 — True while the heavy effects take their light form.
 - fn `collectPasses()` gl.ts:160 — From now on, every new FSPass is kept in a list until `takePasses` (the engine compiles its passes and those …
 - fn `takePasses(): FSPass[]` gl.ts:164 — The passes made since `collectPasses`.
-- class `class FSPass` gl.ts:175 — A fullscreen fragment-shader pass.
-  - mat, mesh, scene, cam, u, warm(), render(), dispose()
-- const `COPY_FRAG = '…'` gl.ts:266 — FSPass body that copies texture `src` (uniform `src`).
-- fn `compositeFrag(decl = 'uniform float opacity;', opacity = 'opacity')` gl.ts:272 — FSPass body of a Compositor draw (`tex` through `uvXform`, `tint`, `premult`) scaled by `opacity`, a GLSL flo…
-- class `class Compositor` gl.ts:288 — Draws a texture over a target with a blend mode, opacity, tint and optional UV transform.
+- class `class FSPass<U extends PassUniforms = PassUniforms>` gl.ts:180 — A fullscreen fragment-shader pass.
+  - mat, mesh, scene, cam, u, set(), draw(), warm(), render(), dispose()
+- const `COPY_FRAG = '…'` gl.ts:287 — FSPass body that copies texture `src` (uniform `src`).
+- fn `compositeFrag(decl = 'uniform float opacity;', opacity = 'opacity')` gl.ts:293 — FSPass body of a Compositor draw (`tex` through `uvXform`, `tint`, `premult`) scaled by `opacity`, a GLSL flo…
+- class `class Compositor` gl.ts:309 — Draws a texture over a target with a blend mode, opacity, tint and optional UV transform.
   - draw(), dispose()
-- class `class GlitchPass` gl.ts:343 — Fullscreen digital glitch, slice displacement, and RGB split post-effect.
+- class `class GlitchPass` gl.ts:364 — Fullscreen digital glitch, slice displacement, and RGB split post-effect.
   - render(), dispose()
-- fn `scaleContext2D(c: CanvasRenderingContext2D, s: number)` gl.ts:388 — Make a 2D context draw in logical px on a backing store `s` times larger: a base transform of `s`, and setTra…
-- fn `keepOnGpu(c: CanvasRenderingContext2D)` gl.ts:433 — Keeps the canvas of `c` on the GPU in Firefox: call it once a frame, before the canvas is cleared for a new p…
-- fn `allowGpuLayers()` gl.ts:451 — From now on, a `Layer2D` without the options `gpu` and `readback` is a `gpu` layer.
-- fn `deviceTransform(c: CanvasRenderingContext2D): DOMMatrix` gl.ts:459 — The transform of `c` to the px of its canvas, for a drawing that goes to a target of that size on the GPU.
-- fn `setLayerRenderer(r: THREE.WebGLRenderer)` gl.ts:467 — Engine: the renderer that `Layer2D` layers with `gpu: true` decode on.
-- fn `engineRenderer(): THREE.WebGLRenderer` gl.ts:471 — The renderer of the engine, for a helper that draws on the GPU for a plain Canvas2D canvas.
-- class `class Layer2D` gl.ts:516 — A 1920x1080 (logical) Canvas2D surface uploaded as an sRGB texture (decoded to linear when sampled).
+- fn `scaleContext2D(c: CanvasRenderingContext2D, s: number)` gl.ts:409 — Make a 2D context draw in logical px on a backing store `s` times larger: a base transform of `s`, and setTra…
+- const `STATE_2D = [ 'fillStyle', 'strokeStyle', 'lineWidth', 'lineCap', 'lineJoin', 'miterLimit'…` gl.ts:437 — The drawing state of a 2D context, without its transform, its clip and its line dash.
+- fn `timerQueryExt(gl: WebGL2RenderingContext): TimerQueryExt | null` gl.ts:447 — The extension that measures GPU time, or null.
+- fn `keepOnGpu(c: CanvasRenderingContext2D)` gl.ts:460 — Keeps the canvas of `c` on the GPU in Firefox: call it once a frame, before the canvas is cleared for a new p…
+- fn `allowGpuLayers()` gl.ts:478 — From now on, a `Layer2D` without the options `gpu` and `readback` is a `gpu` layer.
+- fn `deviceTransform(c: CanvasRenderingContext2D): DOMMatrix` gl.ts:486 — The transform of `c` to the px of its canvas, for a drawing that goes to a target of that size on the GPU.
+- fn `setLayerRenderer(r: THREE.WebGLRenderer)` gl.ts:494 — Engine: the renderer that `Layer2D` layers with `gpu: true` decode on.
+- fn `engineRenderer(): THREE.WebGLRenderer` gl.ts:498 — The renderer of the engine, for a helper that draws on the GPU for a plain Canvas2D canvas.
+- class `class Layer2D` gl.ts:543 — A 1920x1080 (logical) Canvas2D surface uploaded as an sRGB texture (decoded to linear when sampled).
   - canvas, ctx, texture, clear(), upload(), drawTo(), dispose()
-- fn `makeCanvas(w = W, h = H, scale = SCALE, o: { readback?: boolean } = {}): { cv: HTMLCanvasElement; c: CanvasRenderingContext2D }` gl.ts:607 — A scaled Canvas2D and context for CPU-side rasterization.
-- fn `canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, o: { anisotropy?: number; wrapS?: THREE.Wrapping; repeat?: [number, …` gl.ts:619 — A texture of a picture that `draw` paints once on a new w x h canvas (device px, no scale), in sRGB colours.
-- fn `clearRT(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget | null, rgb: [number, number, number] = [0, 0, 0], a = 1)` gl.ts:636 — Clear a render target to a linear colour.
-- const `MISSING_CELLS = 8` gl.ts:648 — Default cells along the longest side of a mesh.
-- fn `missingMaterial(cell: number, side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial` gl.ts:657 — Object-space unlit magenta and black (#ff00ff / #000000) checkerboard material.
-- fn `cellOfMesh(mesh: THREE.Mesh): number` gl.ts:686 — The cell size of a mesh: its longest object-space side over `MISSING_CELLS`.
-- fn `setMissing(root: THREE.Object3D, on: boolean, cell?: number)` gl.ts:700 — Swaps the materials of every mesh under `root` for the missing-texture checker, or back to the ones they had.
-- fn `missingAt(root: THREE.Object3D, spans: readonly (readonly [number, number])[], t: number, cell?: number)` gl.ts:717 — `setMissing` from time spans `[from, to)`: the object shows the checker while t is in a span.
-- types: `BlendMode` :285, `GlitchOptions` :327
+- fn `makeCanvas(w = W, h = H, scale = SCALE, o: { readback?: boolean } = {}): { cv: HTMLCanvasElement; c: CanvasRenderingContext2D }` gl.ts:634 — A scaled Canvas2D and context for CPU-side rasterization.
+- fn `canvasTexture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void, o: { anisotropy?: number; wrapS?: THREE.Wrapping; repeat?: [number, …` gl.ts:646 — A texture of a picture that `draw` paints once on a new w x h canvas (device px, no scale), in sRGB colours.
+- fn `clearRT(renderer: THREE.WebGLRenderer, rt: THREE.WebGLRenderTarget | null, rgb: [number, number, number] = [0, 0, 0], a = 1)` gl.ts:663 — Clear a render target to a linear colour.
+- const `MISSING_CELLS = 8` gl.ts:675 — Default cells along the longest side of a mesh.
+- fn `missingMaterial(cell: number, side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial` gl.ts:684 — Object-space unlit magenta and black (#ff00ff / #000000) checkerboard material.
+- fn `cellOfMesh(mesh: THREE.Mesh): number` gl.ts:713 — The cell size of a mesh: its longest object-space side over `MISSING_CELLS`.
+- fn `setMissing(root: THREE.Object3D, on: boolean, cell?: number)` gl.ts:727 — Swaps the materials of every mesh under `root` for the missing-texture checker, or back to the ones they had.
+- fn `missingAt(root: THREE.Object3D, spans: readonly (readonly [number, number])[], t: number, cell?: number)` gl.ts:744 — `setMissing` from time spans `[from, to)`: the object shows the checker while t is in a span.
+- types: `PassUniforms` :170, `PassValues` :172, `BlendMode` :306, `GlitchOptions` :348, `TimerQueryExt` :445
 
 ## @pve/engine/glsl/common
 
@@ -836,22 +990,32 @@ The print look in GLSL: the parts that a picture needs to read as ink on paper. 
 - const `PRINT_GLSL = '…'` glsl/print.ts:51 — One black plate and spot inks on bone paper.
   - GLSL: `float printL(float lum)` :54, `float printTone(float lum, vec2 px, float cell)` :55, `float printInk(vec4 v)` :59, `float printThin(vec2 uv, float k, float r)` :63, `float printToneAt(vec2 uv, vec4 v, vec2 px, float cell)` :74, `float _printTooth(vec2 px)` :79, `float _printSpotMottle(vec2 px)` :85, `vec3 printPaper(vec2 px)` :92, `vec4 printSpot(vec3 raw, vec2 px)` :98, `float printSpotCov(vec3 raw, float a, vec2 px, float cell)` :106, `vec3 printText(vec3 lin, vec2 px, vec3 paperCol, float canvas)` :117, `float printSpeck(vec2 px, float grainF, float noise, float amount)` :127
 
+## @pve/engine/glyphstrokes
+
+Kanji whose strokes move on their own: a glyph taken apart along its font outlines. The variable Noto fonts of Japanese (and others that are drawn stroke by stroke) keep each stroke as a closed contour that overlaps its neighbours, so a ka…
+
+- fn `partsOf(contours: readonly PathCmd[][]): PathCmd[][]` glyphstrokes.ts:74 — Contours as parts: each solid contour with the holes in it.
+- fn `glyphStrokes(font: HbFont, gid: number, vars?: Record<string, number>): Stroke[]` glyphstrokes.ts:127 — The strokes of a glyph, in an order close to the order of writing.
+- const `strokeMoves: Record<'gather' | 'stamp' | 'scatter', StrokeMove>` glyphstrokes.ts:169
+- fn `addStrokes(batch: GlyphBatch, set: SetText, o: AddStrokesOpts)` glyphstrokes.ts:204 — Adds a text of `setType` with its glyphs taken apart into strokes.
+- types: `Stroke` :19, `StrokeAt` :154, `StrokePose` :166, `StrokeMove` :167, `AddStrokesOpts` :187
+
 ## @pve/engine/hbtext
 
 GPU text: HarfBuzz shaping, variable fonts, outlines and glyphs that the fragment shader draws from their curves (hb-gpu, the Slug algorithm). Use it for type that moves, zooms or changes its axes: 1500 moving glyphs cost about as much as …
 
-- class `class Hb` hbtext.ts:95
+- class `class Hb` hbtext.ts:100
   - glsl, buf(), font(), family(), open(), readExt(), blob(), encodePath()
-- class `class HbFont` hbtext.ts:174
+- class `class HbFont` hbtext.ts:179
   - upem, id, setVars(), shape(), outline(), contours(), extents(), encode()
-- fn `loadHb(url = 'hb/pve-hb.wasm'): Promise<Hb>` hbtext.ts:264 — HarfBuzz, one instance per page and address.
-- class `class GlyphAtlas` hbtext.ts:289 — RGBA16I texture of hb-gpu blobs (HB_GPU_ATLAS_2D layout: texel i at (i % 4096, i / 4096)).
+- fn `loadHb(url = 'hb/pve-hb.wasm'): Promise<Hb>` hbtext.ts:269 — HarfBuzz, one instance per page and address.
+- class `class GlyphAtlas` hbtext.ts:294 — RGBA16I texture of hb-gpu blobs (HB_GPU_ATLAS_2D layout: texel i at (i % 4096, i / 4096)).
   - texture, used, varStep, encoded, onGrow, rows, bytes, ref(), refPath()
-- class `class GlyphBatch` hbtext.ts:449 — Instanced glyph quads with hb-gpu coverage (see the header).
+- class `class GlyphBatch` hbtext.ts:500 — Instanced glyph quads with hb-gpu coverage (see the header).
   - mesh, scene, cam2D, count, stemDarken, gamma, depth, world, clear(), add(), render(), dispose()
-- const `CANVAS_GAMMA = 0.45` hbtext.ts:575 — `batch.gamma` for type that must weigh the same as Canvas2D type next to it (24 px and more, see docs/HARFBUZ…
-- fn `addText(batch: GlyphBatch, font: HbFont, text: string, o: TextOpts): number` hbtext.ts:590 — Shapes `text` and adds its glyphs to a 2D batch (logical px, y down) with the baseline at (x, y).
-- types: `PathCmd` :52, `ShapedGlyph` :59, `ShapeOpts` :60, `Extents` :61, `GlyphRef` :62, `GlyphOpts` :63, `TextOpts` :577
+- const `CANVAS_GAMMA = 0.45` hbtext.ts:640 — `batch.gamma` for type that must weigh the same as Canvas2D type next to it (24 px and more, see docs/HARFBUZ…
+- fn `addText(batch: GlyphBatch, font: HbFont, text: string, o: TextOpts): number` hbtext.ts:655 — Shapes `text` and adds its glyphs to a 2D batch (logical px, y down) with the baseline at (x, y).
+- types: `PathCmd` :55, `ShapedGlyph` :62, `ShapeOpts` :63, `Extents` :64, `GlyphRef` :65, `GlyphOpts` :66, `TextOpts` :642
 
 ## @pve/engine/hud
 
@@ -893,7 +1057,7 @@ A real JPEG re-save on the GPU, without the entropy coder: 8x8 DCT of the luma, 
 GPU line batches: thousands of anti-aliased capsule segments per frame, in 2D pixel space (origin top-left, y down) or in 3D with any camera. Use for line fields, hatching, fur, flow streamlines, wireframes etc.
 
 - class `class LineBatch` lines.ts:61
-  - mesh, geo, mat, count, scene, cam2D, screen2D, capacity, clear(), seg(), seg2(), polyline(), render()
+  - mesh, geo, mat, count, scene, cam2D, screen2D, capacity, clear(), seg(), seg2(), polyline(), render(), dispose()
 - types: `LineBlend` :59
 
 ## @pve/engine/lit
@@ -968,8 +1132,9 @@ Word-timed lyrics (from user_input/lyrics.calibrated.json) with queries for kara
 - fn `romajiToKana(romaji: string): string` lyrics.ts:292 — Convert Hepburn romaji syllables to Hiragana.
 - fn `kataToHira(s: string)` lyrics.ts:338 — Katakana to hiragana.
 - fn `hiraToKata(s: string)` lyrics.ts:341 — Hiragana to katakana.
-- fn `rubyOf(u: WrittenUnit, syls: Syl[]): string | null` lyrics.ts:349 — The ruby (furigana reading in hiragana) of a unit from its sung syllables.
-- types: `Word` :4, `WrittenUnit` :18, `WrittenPhrase` :27, `LineWritten` :36, `Line` :46, `LyricsInputLine` :57, `Syl` :190
+- fn `kanaOf(line: Line, loan: ReadonlySet<string> = new Set()): Kana[]` lyrics.ts:352 — A sung line in kana, each letter with the time of its syllable.
+- fn `rubyOf(u: WrittenUnit, syls: Syl[]): string | null` lyrics.ts:373 — The ruby (furigana reading in hiragana) of a unit from its sung syllables.
+- types: `Word` :4, `WrittenUnit` :18, `WrittenPhrase` :27, `LineWritten` :36, `Line` :46, `LyricsInputLine` :57, `Syl` :190, `Kana` :348
 
 ## @pve/engine/marks
 
@@ -997,6 +1162,26 @@ A persistent memo for the slow parts of scene loads (SceneCtx.memo, physics `bak
 - fn `digest(parts: (string | ArrayBufferView)[]): Promise<string>` memo.ts:29 — Hex SHA-256 of `parts` (strings and numeric arrays, in order).
 - fn `indexedDbMemo(name = 'pve-memo', keepDays = 14): Promise<MemoStore>` memo.ts:51 — A MemoStore in IndexedDB database `name`.
 - types: `MemoStore` :6
+
+## @pve/engine/mosaic
+
+Turns any picture into large pixels with few colours: `MosaicPass`. It takes the average of each cell, picks colours from a palette with an ordered dither, and draws the cells with sharp edges. With `machine` it takes the limits of an old …
+
+- const `MOSAIC_KEYS: readonly string[]` mosaic.ts:59 — The names of the fields of a look.
+- fn `mosaicSettings(look: MosaicLook = {}): MosaicSettings` mosaic.ts:83 — The look with its machine and the defaults filled in.
+- fn `mosaicGrid(size: readonly [number, number]): [number, number]` mosaic.ts:107 — The cells of a frame across and down.
+- class `class MosaicPass` mosaic.ts:318
+  - warm(), render(), dispose()
+- types: `MosaicPalette` :13, `MosaicDither` :16, `MosaicLook` :19, `MosaicSettings` :52
+
+## @pve/engine/mosaicscene
+
+A scene that plays a footage asset as a mosaic (mosaic.ts), from the params of its clip alone. A project names it in `video/scenes/mosaic.ts`: `export default class Mosaic extends MosaicScene {}`. Clip params: `footage` (the asset id), `in…
+
+- fn `mosaicClip(params: Record<string, unknown>): MosaicClip` mosaicscene.ts:24 — The params of a mosaic clip, checked.
+- class `class MosaicScene extends Scene` mosaicscene.ts:36
+  - init(), render()
+- types: `MosaicClip` :15
 
 ## @pve/engine/mosh
 
@@ -1058,6 +1243,18 @@ Baked physics (Rapier, deterministic build): rigid bodies, joints between them, 
 - class `class Baked` physics.ts:504 — Stored result of `bake`.
   - count, t0, t1, hz, steps, data, soft, pose(), matrix(), instances(), hit()
 - types: `ShapeSpec` :14, `Pose` :25, `BodySpec` :30, `BakeSpec` :54, `JointSpec` :69, `SoftSpec` :88
+
+## @pve/engine/picturestore
+
+Pictures that load when the song needs them, for a scene that puts its frames together from many of them (takes that show by cue, a puppet, cutouts). The scene tells the store what each moment shows (`plan`), asks for the pictures of the f…
+
+- const `WHOLE: StoredPicture['at']` picturestore.ts:16 — The `at` of a picture that is the whole frame.
+- fn `pictureKey(source: string, frame: number): PictureKey` picturestore.ts:32
+- class `class PictureStore` picturestore.ts:49
+  - plan(), drawing(), has(), picture(), need(), dispose()
+- fn `footageSource(ctx: Pick<SceneCtx, 'asset' | 'assetInfo'>, id: string): Promise<PictureSource>` picturestore.ts:325 — The frames of footage asset `id` as a source.
+- fn `halfPicture(image: ImageBitmap): Promise<ImageBitmap>` picturestore.ts:351 — A copy of `image` at half its width and height.
+- types: `PictureKey` :10, `StoredPicture` :13, `PictureSource` :19
 
 ## @pve/engine/post
 
@@ -1148,8 +1345,9 @@ Puppet: 2.5D cut-out character rigs for Canvas2D, in the manner of Live2D. A rig
 - fn `lipSync(lyrics: Lyrics | null | undefined, t: number, vocal = 0, smile = 0): MouthShape` puppet.ts:1103 — Pure syllable-accurate lip-sync at song time `t`.
 - const `EXPRESSION: Record<ExprName, FaceExpr>` puppet.ts:1174
 - fn `expression(a: ExprName | Partial<FaceExpr>, b?: ExprName | Partial<FaceExpr>, w = 0): FaceExpr` puppet.ts:1188 — Resolve a named expression, or smoothly blend two expressions `a -> b` by `w` (0..1).
-- fn `autoBlink(t: number, seed = 1): number` puppet.ts:1205 — Natural non-periodic anime eye blink (0 closed ..
-- fn `autoGaze(t: number, seed = 1): [number, number]` puppet.ts:1222 — Natural anime eye micro-saccades (quick glance darts held for ~0.7-1.4 s), pure function of `t`.
+- fn `autoBlink(t: number, seed = 1): number` puppet.ts:1206 — Natural non-periodic anime eye blink (0 closed ..
+- fn `autoBreath(t: number, seed = 1): number` puppet.ts:1229 — Uneven breathing (0 empty ..
+- fn `autoGaze(t: number, seed = 1): [number, number]` puppet.ts:1239 — Natural anime eye micro-saccades (quick glance darts held for ~0.7-1.4 s), pure function of `t`.
 - types: `V2` :24, `V3` :25, `Q` :27, `BoneDef` :185, `BonePose` :193, `Ik2Opts` :250, `HandPreset` :313, `HandPose` :315, `SolvedFinger` :348, `SolvedHand` :358, `SpringOpts` :468, `EaseName` :657, `EaseFn` :658, `Keyframe` :678, `Ring` :706, `UV` :715, `SP` :718, `Viseme` :988, `MouthShape` :991, `FaceExpr` :1153, `ExprName` :1172
 
 ## @pve/engine/radiance
@@ -1185,24 +1383,35 @@ Passes that repeat, on a software renderer (software.ts). A picture on twos, a p
 - fn `repeatsOf(renderer: THREE.WebGLRenderer): Repeats | null` repeat.ts:171 — The record of `renderer`, or null: on a GPU, or for a renderer that is not the engine's.
 - fn `forgetRepeats(mine: Slots)` repeat.ts:173 — Ends the kept pictures of a pass that goes.
 
+## @pve/engine/retro
+
+The colours of old machines, and the limits of their pictures, for `mosaic.ts`: data only. - `RETRO`: fixed palettes by name: machines, monitors with one colour, and palettes of pixel artists. - `RETRO_LEVELS`: machines that mix a colour f…
+
+- const `RETRO = { c64, zx, cga, cga-warm, ega, apple2, msx, mo5, teletext, gameboy, gameboy-pocket, virtual-boy, nes, atari2600, amber, phosphor, mac, pico8,…` retro.ts:13
+- const `RETRO_TONES: readonly string[]` retro.ts:57 — The screens with one colour: only the lightness of the picture counts, from the darkest to the lightest of th…
+- const `RETRO_LEVELS = { cpc, master-system, mega-drive, msx2, web, amiga, snes }` retro.ts:60 — How many levels of red, green and blue the machine has.
+- const `RETRO_MACHINES = { gameboy, gameboy-pocket, virtual-boy, nes, master-system, mega-drive, snes, atari2600, c64, zx, msx, mo5, cpc, cga, ega, apple2, a…` retro.ts:78 — The picture of a machine on a 1920 x 1080 frame.
+- types: `RetroPalette` :111, `RetroMachine` :112
+
 ## @pve/engine/rig
 
 rig: the board and the checks of a 2D figure rig for `pve rig`. A project module describes its figure in a `RigFigure` (named poses, number settings, a draw function and a probe that names the joints) and exports `rigBoard(make)` as its de…
 
-- const `RIG_LIMITS: RigLimits` rig.ts:177
-- const `RIG_GLOBAL = '__pveRig'` rig.ts:188 — The global the board writes its API to (packages/cli/src/main.ts, `rig`).
-- const `RIG_CAPTURE = '__pveRigCapture'` rig.ts:190 — The global where `rigCapture` collects the figures that the scenes draw, while the CLI records.
-- fn `rigCapture(c: CanvasRenderingContext2D, t: number, x: number, y: number, scale: number, pose: unknown, at?: (u: number) => unknown, ground?: number)` rig.ts:205 — Report a figure that a scene draws on `c` with its feet at (x, y), `scale` px per unit, at song time t (call …
-- fn `debugColor(tag: RigTag, mode: RigDebug): [number, number, number]` rig.ts:234 — The debug colour (sheet bytes 0..1) of a piece by its tag in a mode.
-- fn `rigDebug(): RigDebug | null` rig.ts:244 — The debug mode of the board draw now (none outside it): a GPU painter tints its pieces with `debugColor`.
-- fn `rigDebugDraw(c: CanvasRenderingContext2D, mode: RigDebug, fn: () => void): Map<string, string>` rig.ts:282 — Draw `fn` (a figure) on `c` with the debug colours of `mode`: each pixel that a `rigPart` draws takes the col…
-- fn `rigPart(c: CanvasRenderingContext2D, name: string, fn: () => void, tag?: Omit<RigTag, 'part'>)` rig.ts:303 — Draw a named part of a figure.
-- fn `rigStepStart(): number` rig.ts:325 — The start of a step that `pve rig cost` times (a solve of a part, a build on the GPU): the time now while it …
-- fn `rigStepEnd(name: string, t0: number)` rig.ts:330 — Add the time since `t0` (`rigStepStart`) to step `name` of `pve rig cost`.
-- fn `poseIssues(pr: RigProbe, t: number, lim: RigLimits = RIG_LIMITS): RigIssue[]` rig.ts:340 — The faults of one pose.
-- fn `motionIssues(seq: { t: number; pr: RigProbe; place?: (j: RigV3) => RigV3; ground?: number; cut?: boolean }[], lim: RigLimits = RIG_LIMITS): { issues:…` rig.ts:419 — The faults of a sequence of poses of one figure (sorted by t).
-- fn `rigBoard<P>(make: (ctx: SceneCtx) => RigFigure<P> | Promise<RigFigure<P>>): SceneClass` rig.ts:579 — The board scene of a figure.
-- types: `RigV3` :27, `RigProbe` :31, `RigParam` :64, `RigValue` :67, `RigFigure` :69, `RigRenderer` :101, `RigRegress` :109, `RigDebug` :120, `RigTag` :124, `RigIssueKind` :130, `RigIssue` :133, `RigTile` :138, `RigSpec` :146, `RigLimits` :149, `RigSwitch` :181, `RigCaptured` :195, `RigApi` :541
+- const `RIG_LIMITS: RigLimits` rig.ts:194
+- const `RIG_GLOBAL = '__pveRig'` rig.ts:205 — The global the board writes its API to (packages/cli/src/main.ts, `rig`).
+- const `RIG_CAPTURE = '__pveRigCapture'` rig.ts:207 — The global where `rigCapture` collects the figures that the scenes draw, while the CLI records.
+- fn `rigCapture(c: CanvasRenderingContext2D, t: number, x: number, y: number, scale: number, pose: unknown, at?: (u: number) => unknown, ground?: number)` rig.ts:222 — Report a figure that a scene draws on `c` with its feet at (x, y), `scale` px per unit, at song time t (call …
+- fn `debugColor(tag: RigTag, mode: RigDebug): [number, number, number]` rig.ts:251 — The debug colour (sheet bytes 0..1) of a piece by its tag in a mode.
+- fn `rigDebug(): RigDebug | null` rig.ts:261 — The debug mode of the board draw now (none outside it): a GPU painter tints its pieces with `debugColor`.
+- fn `rigDebugDraw(c: CanvasRenderingContext2D, mode: RigDebug, fn: () => void): Map<string, string>` rig.ts:299 — Draw `fn` (a figure) on `c` with the debug colours of `mode`: each pixel that a `rigPart` draws takes the col…
+- fn `rigPart(c: CanvasRenderingContext2D, name: string, fn: () => void, tag?: Omit<RigTag, 'part'>)` rig.ts:320 — Draw a named part of a figure.
+- fn `rigStepStart(): number` rig.ts:342 — The start of a step that `pve rig cost` times (a solve of a part, a build on the GPU): the time now while it …
+- fn `rigStepEnd(name: string, t0: number)` rig.ts:347 — Add the time since `t0` (`rigStepStart`) to step `name` of `pve rig cost`.
+- fn `poseIssues(pr: RigProbe, t: number, lim: RigLimits = RIG_LIMITS): RigIssue[]` rig.ts:357 — The faults of one pose.
+- fn `motionIssues(seq: { t: number; pr: RigProbe; place?: (j: RigV3) => RigV3; ground?: number; cut?: boolean }[], lim: RigLimits = RIG_LIMITS): { issues:…` rig.ts:436 — The faults of a sequence of poses of one figure (sorted by t).
+- fn `springIssues(springs: readonly RigSpring[], t: number, lim: RigLimits = RIG_LIMITS): RigIssue[]` rig.ts:527 — The faults of springs, each alone: its driver steps by `RigSpring.step` and holds for 5 s, and the lag is rea…
+- fn `rigBoard<P>(make: (ctx: SceneCtx) => RigFigure<P> | Promise<RigFigure<P>>): SceneClass` rig.ts:620 — The board scene of a figure.
+- types: `RigV3` :27, `RigProbe` :31, `RigSpring` :64, `RigParam` :75, `RigValue` :78, `RigFigure` :80, `RigRenderer` :114, `RigRegress` :122, `RigDebug` :133, `RigTag` :137, `RigIssueKind` :143, `RigIssue` :146, `RigTile` :151, `RigSpec` :159, `RigLimits` :162, `RigSwitch` :198, `RigCaptured` :212, `RigApi` :582
 
 ## @pve/engine/scale
 
@@ -1218,9 +1427,9 @@ Scene API. A scene owns a time window of the song and renders HDR linear colour 
 - fn `perRenderer<T>(make: (ctx: SceneCtx) => Promise<T>): (ctx: SceneCtx) => Promise<T>` scene.ts:71 — A page singleton: the returned getter makes its value once per renderer with `make` and gives every clip of t…
 - class `class Scene` scene.ts:123
   - stateful, prerollMax, handlesTransition, tileMasked, init(), reset(), prepare(), render(), dispose()
-- class `class Overlay` scene.ts:173 — The project overlay (video.json `overlay`): 2D drawing over every clip, in the HUD layer that the post chain …
+- class `class Overlay` scene.ts:204 — The project overlay (video.json `overlay`): 2D drawing over every clip, in the HUD layer that the post chain …
   - init(), draw()
-- types: `SceneCtx` :11, `FrameHook` :84, `Frame` :86, `PostOverrides` :121, `SceneClass` :160, `OverlayState` :162, `OverlayClass` :183
+- types: `SceneCtx` :11, `FrameHook` :84, `Frame` :86, `PostOverrides` :121, `SceneClass` :191, `OverlayState` :193, `OverlayClass` :214
 
 ## @pve/engine/skew
 
@@ -1237,6 +1446,22 @@ Is WebGL drawn by the CPU here (no graphics card, or its driver is blocked)? Som
 - fn `softwareGl()` software.ts:22 — True when the passes made from now on are for a CPU.
 - fn `cpuAllowed()` software.ts:24 — True when effects written for the CPU may draw (cpu/cpu.ts).
 - fn `slowSoftwareGl()` software.ts:29 — True for SwiftShader, the renderer inside Chrome.
+
+## @pve/engine/sprite
+
+Pixel art figures from hand-drawn parts and jointed limbs. A drawing is a grid of letters, and each letter is an ink that the scene picks. `Dots` is such a grid while it is made: it takes hand-drawn parts (`stamp`), limbs along joints (`li…
+
+- class `class Dots` sprite.ts:14 — A grid of letters that a figure is made on.
+  - a, clear(), has(), set(), stamp(), limb(), shape(), skirt(), lay(), rows()
+- fn `quarter(rows: Rows, turns: number): Rows` sprite.ts:87 — The drawing turned by quarter turns to the right.
+- fn `trim(rows: Rows): Rows` sprite.ts:93 — The drawing without its empty rows and columns.
+- fn `drawings(clip: Clip<unknown>, from = 0): number` sprite.ts:115 — The length of the cels from `from` on, in drawings.
+- fn `celAt<P>(clip: Clip<P>, n: number): Cel<P>` sprite.ts:118 — The cel number `n` of a clip, where `n` goes on through the loops.
+- fn `momentOf<P>(clip: Clip<P>, t: number, fps = clip.fps ?? 12): Moment<P>` sprite.ts:123 — What a clip shows `t` seconds after its start.
+- fn `onBeat(clip: Clip<unknown>, beat: number, on = 'step'): number` sprite.ts:135 — The drawings a second that make the cels marked `on` fall one on each beat of `beat` seconds: feet that walk …
+- fn `travel<P>(clip: Clip<P>, n: number, step: (from: P, to: P) => number): number` sprite.ts:141 — How far the figure went by cel `n`, when `step(from, to)` is the way between two cels.
+- fn `trail(at: (ago: number) => Dot, late = 1, give = 1, max = 2): Dot` sprite.ts:149 — Something loose on a figure, such as a ribbon: where it hangs now, in whole dots from its rest.
+- types: `Rows` :7, `Dot` :8, `Cel` :101, `Clip` :102, `Moment` :111
 
 ## @pve/engine/storyboard
 
@@ -1330,6 +1555,14 @@ A text mode: the screen as a fine grid of character cells in one blue. Each cell
   - read(), draw(), burst(), dispose()
 - types: `Collapse` :43
 
+## @pve/engine/textmorph
+
+A line that turns into the next one: the characters that both lines share glide to their new places, the rest of the old line melts down and blurs, and the new characters condense out of a blur. Lyrics repeat themselves, so neighbouring li…
+
+- fn `matchText(a: SetText, b: SetText, o: { cross?: boolean } = {}): TextMorph` textmorph.ts:29 — Pairs the characters of two texts.
+- fn `addMorph(batch: GlyphBatch, morph: TextMorph, o: AddMorphOpts)` textmorph.ts:72 — Adds a morph to a batch.
+- types: `TextMorph` :15, `AddMorphOpts` :53
+
 ## @pve/engine/tiles
 
 Per-tile refinement of the adaptive motion blur (see Engine.render): the sampling error per block and per tile, which tiles still refine, the tile mask in the depth buffers of the masked targets, and the final average with a gain per tile.
@@ -1379,6 +1612,22 @@ Typography: font registry (Canvas2D via FontFace + outlines via opentype.js), gl
 - fn `bigText(f: PixelFont, text: string, n: number, r1: number, r2 = 0): { ink: Mask; edge: Mask; outer: Mask | null }` type.ts:525 — Big type: `text` scaled n times, an inner outline of r1 px in `edge` and an outer one of r2 px in `outer`.
 - types: `Glyph` :93, `TextLayout` :99, `VCell` :259, `Pixels` :333, `PixelGlyph` :335
 
+## @pve/engine/typeset
+
+Type set glyph by glyph: each character of a text with its size and its place, so that a scene can move, turn or time one character without touching the rest. Japanese can be set by hand rules (`rules`): particles smaller, the first charac…
+
+- const `HAND_SET: Readonly<TypeRules>` typeset.ts:71 — The default rules.
+- fn `particlesOf(line: Line): Set<number>` typeset.ts:87 — The characters of a line as written (`line.written.jp`) that are particles, by index.
+- fn `setType(font: HbFont, text: string, o: HbSetOpts): SetText` typeset.ts:208 — Sets `text` in an HbFont.
+- fn `setType2d(c: CanvasRenderingContext2D, text: string, o: CanvasSetOpts): SetText` typeset.ts:235 — Sets `text` for Canvas2D, across the page.
+- fn `progressOf(p: Progress, g: SetGlyph)` typeset.ts:255
+- fn `charStarts(parts: readonly TimedText[]): number[]` typeset.ts:258 — The time of each character of a text (s), by index, from its timed parts: `charStarts(writtenParts(line))`.
+- fn `sungAt(starts: readonly number[], t: number, dur: number, lead = 0): Progress` typeset.ts:261 — A `Progress` on the sung times: a character goes from 0 to 1 in `dur` s.
+- fn `posed(g: SetGlyph, x: number, y: number, p: GlyphPose = {}): Pick<GlyphOpts, 'x' | 'y' | 'size' | 'rot' | 'scaleX'>` typeset.ts:267 — The place of a glyph in a pose, for `GlyphBatch.add`.
+- fn `addSet(batch: GlyphBatch, set: SetText, o: AddSetOpts)` typeset.ts:284 — Adds the glyphs of a SetText to a 2D batch.
+- fn `drawSet(c: CanvasRenderingContext2D, set: SetText, x: number, y: number, each?: (g: SetGlyph) => boolean | void)` typeset.ts:295 — Draws a SetText of `setType2d` with its origin at (x, y), in the fill of the context.
+- types: `SetGlyph` :20, `SetText` :39, `TypeRules` :55, `SetOpts` :131, `HbSetOpts` :200, `CanvasSetOpts` :229, `Progress` :254, `GlyphPose` :264, `AddSetOpts` :273
+
 ## @pve/engine/typing
 
 Text that a person types: `typing` gives each key its time, and the text at any time as a pure function of it. The gaps between the keys are uneven: a pause before a word and after a mark, a fast second key of a pair. With `mistakes`, a fi…
@@ -1409,41 +1658,44 @@ Small math / animation helpers shared by every scene. Everything must be a pure 
 - fn `smoother(x: number)` util.ts:24 — Smootherstep of x clamped to 0..1 (Perlin's quintic): an ease in and out with no speed and no acceleration at…
 - fn `fract(x: number)` util.ts:28
 - fn `mod(x: number, m: number)` util.ts:29
-- const `TAU = Math.PI * 2` util.ts:30
-- const `DEG = Math.PI / 180` util.ts:32 — Radians per degree.
-- fn `projectToRect(q: { x: number; y: number }, rect: readonly [number, number, number, number]): [number, number]` util.ts:38 — A point in normalized device coordinates (x, y in -1..1, y up; e.g. Vector3.project) as whole pixels of the r…
-- const `ease = { linear, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, outQuart, inOutQuart, outQuint, inExpo, outExpo, inOutExpo, outB…` util.ts:42
-- fn `prog(x: number, a: number, b: number, fn: (t: number) => number = ease.linear)` util.ts:65 — Clamped eased progress of x through [a, b].
-- fn `springStep(t: number, freq = 4, damping = 0.35)` util.ts:69 — Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot).
-- fn `springImpulse(t: number, freq = 4, damping = 0.35)` util.ts:79 — Damped spring response to a knock at time 0: 0 before it, then a swing that starts at 0, peaks at about 1 and…
-- fn `pulse(t: number, t0: number, hl = 0.12)` util.ts:86 — Exponential decay pulse after an event at time `t0` (1 at t0, fades with half-life `hl`).
-- fn `freeFall(u: number, g: number, v0 = 0)` util.ts:90 — How far a thrown body has fallen `u` s after its start, down positive: 0.5 * g * u * u - v0 * u (`g` the grav…
-- fn `mulberry32(seed: number)` util.ts:93
-- fn `rnd(seed: number): (() => number)` util.ts:106 — A deterministic random stream from a seed: mulberry32 of the seed scaled and scrambled, so near seeds (1, 2, …
-- fn `cutSpan(entries: readonly { start: number; end: number }[], t: number): [number, number]` util.ts:114 — The span [lo, hi) around t where the set of timeline entries on screen does not change: the nearest entry sta…
-- fn `frameIdx(t: number, fps = 60)` util.ts:129 — Index of the 60 fps output frame nearest t, for per-frame jitter/flicker.
-- fn `stepN(t: number, fps: number, skew = FRAME_SKEW.value): number` util.ts:138 — Index of the step of a layer held at `fps` (a layer at 12 fps changes 12 times a second inside the 30 fps vid…
-- fn `stepT(t: number, fps: number, skew = FRAME_SKEW.value): number` util.ts:143 — Time held at a layer frame rate: the start of the step stepN gives.
-- fn `lastBefore<T, F = T>(arr: T[], pred: (item: T) => boolean, fallback?: F): T | F` util.ts:148 — Backward search for the latest item satisfying pred; zero heap allocations, zero GC pressure.
-- fn `lastTime(list: number[], t: number): number | null` util.ts:154 — Latest timestamp in a sorted list at or before t, or null if none; binary search, zero allocations.
-- fn `r2(i: number): [number, number]` util.ts:168 — Low-discrepancy 2D point [x, y] in [0, 1) for index i (Martin Roberts' plastic-constant R2 sequence).
-- fn `hash(...xs: number[])` util.ts:176 — Stateless hash of integers/floats to [0,1).
-- fn `hashSin(a: number, b = 0)` util.ts:189 — The sine hash of one or two numbers to [0, 1): fract(sin(a * 127.1 + b * 311.7) * 43758.5453).
-- fn `noise1(x: number, seed = 0)` util.ts:196
-- fn `noise2(x: number, y: number, seed = 0)` util.ts:201
-- fn `noise3(x: number, y: number, z: number, seed = 0)` util.ts:208
-- fn `keys(t: number, ks: Key[]): number` util.ts:217 — Piecewise interpolation through keyframes; the ease on key i shapes the segment ending at key i.
-- fn `keys2(t: number, ks: readonly Key2[], easeFn: (u: number) => number = ease.inOutCubic): [number, number]` util.ts:237 — Where a path of 2D keys is at t: before the first key at its place, after the last at its place, and between …
-- fn `dist(a: V2, b: V2)` util.ts:251
-- fn `polylineLengths(pts: V2[])` util.ts:254 — Polyline helpers: cumulative arc lengths & point-at-length (used for text on paths, reveals).
-- fn `pointAtLength(pts: V2[], L: Float32Array, s: number): { x: number; y: number; angle: number }` util.ts:259
-- fn `clipPolygonRect(pts: [number, number][], x0 = 0, y0 = 0, x1 = 1920, y1 = 1080): [number, number][]` util.ts:276 — Clip a 2D convex or concave polygon against an axis-aligned rectangle [x0, y0, x1, y1] using Sutherland-Hodgm…
-- fn `polygonArea(pts: [number, number][]): number` util.ts:306 — Area of a 2D polygon (Shoelace formula).
-- fn `hexToLinear(hex: string): [number, number, number]` util.ts:316 — Linear-space color from hex (for GL uniforms; applies sRGB->linear).
-- fn `project3D(p: [number, number, number] | { x: number; y: number; z: number }, ro: [number, number, number] | { x: number; y: number; z: number }, ta: …` util.ts:330 — Project a 3D world coordinate to 2D logical screen coordinates (default 1920x1080), given camera position ro,…
-- fn `pad0(n: number, width = 2)` util.ts:374 — Left-pad a number with leading zeros (default 2 digits).
-- fn `formatTime(s: number, precision: 0 | 1 | 2 = 1): string` util.ts:380 — Format seconds to song timestamp string: m:ss or m:ss.s.
-- fn `formatClock(t: number): string` util.ts:391 — A clock face of t s: whole minutes and seconds as mm:ss (`formatTime` gives m:ss).
-- fn `cameraDistance(fovDeg: number, h = 1080)` util.ts:400 — Camera distance (or focal length in pixels) for a perspective camera with vertical FOV (in degrees) to view p…
-- fn `roundRectFill(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void` util.ts:403 — Draw and fill a rounded rectangle on a Canvas2D context.
-- types: `Key` :215, `Key2` :232, `V2` :250
+- fn `modWhole(x: number, m: number): number` util.ts:31 — `mod` for a whole number `m`, with the same bits and 3 times as fast: `%` is slow for numbers with a part aft…
+- const `TAU = Math.PI * 2` util.ts:38
+- const `DEG = Math.PI / 180` util.ts:40 — Radians per degree.
+- fn `projectToRect(q: { x: number; y: number }, rect: readonly [number, number, number, number]): [number, number]` util.ts:46 — A point in normalized device coordinates (x, y in -1..1, y up; e.g. Vector3.project) as whole pixels of the r…
+- const `ease = { linear, inQuad, outQuad, inOutQuad, inCubic, outCubic, inOutCubic, inQuart, outQuart, inOutQuart, outQuint, inExpo, outExpo, inOutExpo, outB…` util.ts:50
+- fn `prog(x: number, a: number, b: number, fn: (t: number) => number = ease.linear)` util.ts:73 — Clamped eased progress of x through [a, b].
+- fn `springStep(t: number, freq = 4, damping = 0.35)` util.ts:77 — Damped spring response to a step at time 0 (value goes 0 -> 1 with overshoot).
+- fn `springImpulse(t: number, freq = 4, damping = 0.35)` util.ts:87 — Damped spring response to a knock at time 0: 0 before it, then a swing that starts at 0, peaks at about 1 and…
+- fn `pulse(t: number, t0: number, hl = 0.12)` util.ts:94 — Exponential decay pulse after an event at time `t0` (1 at t0, fades with half-life `hl`).
+- fn `freeFall(u: number, g: number, v0 = 0)` util.ts:98 — How far a thrown body has fallen `u` s after its start, down positive: 0.5 * g * u * u - v0 * u (`g` the grav…
+- fn `mulberry32(seed: number)` util.ts:101
+- fn `rnd(seed: number): (() => number)` util.ts:114 — A deterministic random stream from a seed: mulberry32 of the seed scaled and scrambled, so near seeds (1, 2, …
+- fn `cutSpan(entries: readonly { start: number; end: number }[], t: number): [number, number]` util.ts:122 — The span [lo, hi) around t where the set of timeline entries on screen does not change: the nearest entry sta…
+- fn `frameIdx(t: number, fps = 60)` util.ts:137 — Index of the 60 fps output frame nearest t, for per-frame jitter/flicker.
+- fn `stepN(t: number, fps: number, skew = FRAME_SKEW.value): number` util.ts:146 — Index of the step of a layer held at `fps` (a layer at 12 fps changes 12 times a second inside the 30 fps vid…
+- fn `stepT(t: number, fps: number, skew = FRAME_SKEW.value): number` util.ts:151 — Time held at a layer frame rate: the start of the step stepN gives.
+- fn `lastBefore<T, F = T>(arr: T[], pred: (item: T) => boolean, fallback?: F): T | F` util.ts:156 — Backward search for the latest item satisfying pred; zero heap allocations, zero GC pressure.
+- fn `countUpTo(times: readonly number[], t: number): number` util.ts:162 — How many entries of a list in time order are at or before `t` (binary search): the hits, words or steps that …
+- fn `lastTime(list: readonly number[], t: number): number | null` util.ts:173 — Latest timestamp in a sorted list at or before t, or null if none; binary search, zero allocations.
+- fn `r2(i: number): [number, number]` util.ts:187 — Low-discrepancy 2D point [x, y] in [0, 1) for index i (Martin Roberts' plastic-constant R2 sequence).
+- fn `hash(...xs: number[])` util.ts:195 — Stateless hash of integers/floats to [0,1).
+- fn `hashSin(a: number, b = 0)` util.ts:208 — The sine hash of one or two numbers to [0, 1): fract(sin(a * 127.1 + b * 311.7) * 43758.5453).
+- fn `noise1(x: number, seed = 0)` util.ts:215
+- fn `noise2(x: number, y: number, seed = 0)` util.ts:220
+- fn `noise3(x: number, y: number, z: number, seed = 0)` util.ts:227
+- fn `keys(t: number, ks: Key[]): number` util.ts:236 — Piecewise interpolation through keyframes; the ease on key i shapes the segment ending at key i.
+- fn `keys2(t: number, ks: readonly Key2[], easeFn: (u: number) => number = ease.inOutCubic): [number, number]` util.ts:256 — Where a path of 2D keys is at t: before the first key at its place, after the last at its place, and between …
+- fn `hypot(x: number, y: number): number` util.ts:271 — `Math.hypot(x, y)`, with the same bits as in V8 (Chrome) and about 5 times as fast.
+- fn `dist(a: V2, b: V2)` util.ts:278
+- fn `polylineLengths(pts: V2[])` util.ts:281 — Polyline helpers: cumulative arc lengths & point-at-length (used for text on paths, reveals).
+- fn `pointAtLength(pts: V2[], L: Float32Array, s: number): { x: number; y: number; angle: number }` util.ts:286
+- fn `clipPolygonRect(pts: [number, number][], x0 = 0, y0 = 0, x1 = 1920, y1 = 1080): [number, number][]` util.ts:303 — Clip a 2D convex or concave polygon against an axis-aligned rectangle [x0, y0, x1, y1] using Sutherland-Hodgm…
+- fn `polygonArea(pts: [number, number][]): number` util.ts:333 — Area of a 2D polygon (Shoelace formula).
+- fn `hexToLinear(hex: string): [number, number, number]` util.ts:343 — Linear-space color from hex (for GL uniforms; applies sRGB->linear).
+- fn `project3D(p: [number, number, number] | { x: number; y: number; z: number }, ro: [number, number, number] | { x: number; y: number; z: number }, ta: …` util.ts:357 — Project a 3D world coordinate to 2D logical screen coordinates (default 1920x1080), given camera position ro,…
+- fn `pad0(n: number, width = 2)` util.ts:401 — Left-pad a number with leading zeros (default 2 digits).
+- fn `formatTime(s: number, precision: 0 | 1 | 2 = 1): string` util.ts:407 — Format seconds to song timestamp string: m:ss or m:ss.s.
+- fn `formatClock(t: number): string` util.ts:418 — A clock face of t s: whole minutes and seconds as mm:ss (`formatTime` gives m:ss).
+- fn `cameraDistance(fovDeg: number, h = 1080)` util.ts:427 — Camera distance (or focal length in pixels) for a perspective camera with vertical FOV (in degrees) to view p…
+- fn `roundRectFill(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void` util.ts:430 — Draw and fill a rounded rectangle on a Canvas2D context.
+- types: `Key` :234, `Key2` :251, `V2` :269

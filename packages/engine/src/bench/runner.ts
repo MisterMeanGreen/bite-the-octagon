@@ -6,13 +6,10 @@
 // would need event-loop polls that add timer delay to the wall time).
 import * as THREE from 'three';
 import type { Engine } from '../engine';
-import { clearRT, SCALE } from '../gl';
+import { clearRT, SCALE, timerQueryExt } from '../gl';
 import { repeatsOf } from '../repeat';
 import { BENCH } from './registry';
 import type { BenchCtx, BenchKind, BenchMethod, BenchOptions, BenchPageResult, BenchResult } from './types';
-
-/** The constants of EXT_disjoint_timer_query_webgl2 that the runner uses. */
-interface TimerQueryExt { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number }
 
 /** Batches measured again when the GPU reports a disjoint event (clock change, context switch). */
 const DISJOINT_RETRIES = 3;
@@ -38,7 +35,7 @@ export async function runBench(engine: Engine, opts: BenchOptions = {}): Promise
   // (each iteration must draw, also when its picture is the one before)
   const repeats = repeatsOf(renderer);
   if (repeats) repeats.on = false;
-  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2') as TimerQueryExt | null;
+  const ext = timerQueryExt(gl);
   const method: BenchMethod = ext ? 'timer-query' : 'fence';
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
@@ -102,10 +99,11 @@ export async function runBench(engine: Engine, opts: BenchOptions = {}): Promise
   };
 
   const ctx: BenchCtx = { engine, renderer };
-  const results: BenchResult[] = [];
+  const results: BenchResult[] = [], skipped: string[] = [];
   try {
     for (const b of BENCH) {
       if (!wanted(b.id)) continue;
+      if (b.supported && !(await b.supported())) { skipped.push(b.id); continue; }
       const state = await b.setup(ctx);
       try {
         // the first iteration: shader compile and link, texture upload, plus the run
@@ -137,5 +135,5 @@ export async function runBench(engine: Engine, opts: BenchOptions = {}): Promise
     syncRT.dispose();
   }
 
-  return { gpu, method, scale: SCALE, results };
+  return { gpu, method, scale: SCALE, results, skipped };
 }
